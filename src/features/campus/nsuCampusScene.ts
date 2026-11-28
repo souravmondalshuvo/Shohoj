@@ -67,7 +67,8 @@ import {
   type NsuCampusModel,
   type NsuRect,
 } from '../../core/campusNsu.ts';
-import type { City } from './citySurroundings.ts';
+import type { City, Daylight } from './citySurroundings.ts';
+import { EVENING_LIGHT, NSU_GLOWS, eveningUniform, glowModel } from './evening.ts';
 import {
   canDecompressGzip,
   fetchExteriorGlb,
@@ -103,6 +104,8 @@ export interface NsuSceneHandle {
   setFocus(building: NsuBuildingId | null, floor: number | null): void;
   setRoomStatus(status: ReadonlyMap<string, RoomStatus>): void;
   setHighlight(code: string | null): void;
+  /** Day, or evening: the sun down, the campus and the city lit. */
+  setEvening(on: boolean): void;
   dispose(): void;
 }
 
@@ -201,8 +204,9 @@ export function createNsuCampusScene(
   // White light, so the brick and glass keep the colours the model gives
   // them; a stronger sun over a weaker fill than a diagram needs, so the
   // campus and the city round it stand in daylight with real shadows.
-  scene.add(new AmbientLight(0xffffff, 0.18));
-  scene.add(new HemisphereLight(new Color('#ffffff'), new Color('#b9b3a4'), 0.5));
+  const ambient = new AmbientLight(0xffffff, 0.18);
+  const hemi = new HemisphereLight(new Color('#ffffff'), new Color('#b9b3a4'), 0.5);
+  scene.add(ambient, hemi);
   const sun = new DirectionalLight(0xffffff, 2.7);
   // A dry-season morning sun, low in the south-east: shadows fall to the
   // north-west, across the default view rather than hidden behind what casts
@@ -224,8 +228,23 @@ export function createNsuCampusScene(
   sun.shadow.normalBias = 0.3;
   scene.add(sun);
   // A daytime sky and haze; the city itself streams in after the first frame.
-  let daylight: { dispose(): void } | null = null;
+  let daylight: Daylight | null = null;
   let city: City | null = null;
+  // Evening: the reader's switch, read by every glowing shader on the campus and in the city.
+  const evening = eveningUniform();
+  let eveningOn = false;
+  function applyEvening(): void {
+    const on = eveningOn;
+    evening.value = on ? 1 : 0;
+    ambient.intensity = on ? EVENING_LIGHT.ambient : 0.18;
+    hemi.color.set(on ? EVENING_LIGHT.sky : '#ffffff');
+    hemi.groundColor.set(on ? EVENING_LIGHT.ground : '#b9b3a4');
+    hemi.intensity = on ? EVENING_LIGHT.hemisphere : 0.5;
+    sun.color.set(on ? EVENING_LIGHT.sunColor : '#ffffff');
+    sun.intensity = on ? EVENING_LIGHT.sun : 2.7;
+    daylight?.setEvening(on);
+    city?.setEvening(on);
+  }
 
   // Geometry and materials made here are tracked so dispose() frees them all.
   const disposables: Array<{ dispose(): void }> = [];
@@ -421,6 +440,8 @@ export function createNsuCampusScene(
     // The model is flat colour: lay its brick in courses, cut its paving
     // into slabs and weather its walls, in the shader (#1012).
     detailModel(root, { tile: 0.6, groundY: 0 });
+    // Its glass and lamps light up in the evening.
+    glowModel(root, evening, NSU_GLOWS);
     scene.add(root);
     const ground = GROUND_NODES.flatMap((name) => root.getObjectByName(name) ?? []);
     campusModel = { root, buildings, ground };
@@ -804,6 +825,7 @@ export function createNsuCampusScene(
           skyScale: 5000,
         });
         const built = await cityModule.buildCity({
+          evening,
           data: data.NSU_SURROUNDINGS,
           site: NSU_SITE,
           extent: 560,
@@ -835,6 +857,7 @@ export function createNsuCampusScene(
         }
         city = built;
         scene.add(city.group);
+        applyEvening();
         applyFocus(false);
       })
       .catch((error: unknown) => {
@@ -859,6 +882,12 @@ export function createNsuCampusScene(
     setHighlight(code) {
       highlightCode = code;
       paintRooms();
+      invalidate();
+    },
+    setEvening(on) {
+      if (on === eveningOn) return;
+      eveningOn = on;
+      applyEvening();
       invalidate();
     },
     dispose() {
