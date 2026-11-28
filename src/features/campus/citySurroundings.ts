@@ -17,6 +17,7 @@
  */
 
 import {
+  AdditiveBlending,
   BoxGeometry,
   BufferGeometry,
   CanvasTexture,
@@ -61,9 +62,11 @@ import {
   roadTraffic,
   seeded,
   streetFront,
+  streetLamps,
   streetPoles,
   streetTrees,
   urbanStoreys,
+  vehicleLamps,
   type Person,
   type Pole,
   type VehicleKind,
@@ -74,6 +77,7 @@ import {
 import { groundMaterial } from './rsGround.ts';
 import { treeMeshes, type CountryTree } from './rsLandscape.ts';
 import { detailSurface } from './modelSurfaces.ts';
+import { EVENING_LIGHT, WINDOW_GLSL, duskSun, eveningGlow, eveningUniform, type EveningUniform } from './evening.ts';
 import { buildNeighbours, urbanPlan } from './rsNeighbours.ts';
 import { fbm, groundDetail } from './rsTextures.ts';
 
@@ -81,6 +85,8 @@ import { fbm, groundDetail } from './rsTextures.ts';
 const HAZE = '#bcc6cc';
 
 export interface Daylight {
+  /** Day or evening: the sky's glow goes to the west and under the horizon, the haze darkens, the sky light dims. */
+  setEvening(on: boolean): void;
   dispose(): void;
 }
 
@@ -132,10 +138,24 @@ export function addDaylight(
   bounceMat.dispose();
   pmrem.dispose();
   scene.environment = env.texture;
-  scene.environmentIntensity = options.environment ?? 0.08;
-  scene.fog = new Fog(HAZE, options.hazeFrom, options.hazeTo);
+  const environment = options.environment ?? 0.08;
+  scene.environmentIntensity = environment;
+  const fog = new Fog(HAZE, options.hazeFrom, options.hazeTo);
+  scene.fog = fog;
+  const morning = options.sunDirection.clone();
+  const dusk = duskSun(morning);
 
   return {
+    setEvening(on) {
+      u['sunPosition']?.value.copy(on ? dusk : morning);
+      // Deeper blue overhead once the sun is down.
+      if (u['rayleigh']) u['rayleigh'].value = on ? 3 : 1.4;
+      // Clearer air at dusk than the day's dust: a blue sky overhead, not a green one.
+      if (u['turbidity']) u['turbidity'].value = on ? 3 : 7;
+      if (u['mieCoefficient']) u['mieCoefficient'].value = on ? 0.004 : 0.006;
+      fog.color.set(on ? EVENING_LIGHT.haze : HAZE);
+      scene.environmentIntensity = on ? environment * EVENING_LIGHT.environment : environment;
+    },
     dispose() {
       scene.remove(sky);
       sky.geometry.dispose();
@@ -175,6 +195,8 @@ export interface CitySetup {
    * at scene height `y`. They are the campus's, so they go in `City.onSite`.
    */
   plazas?: ReadonlyArray<{ area: readonly SPoint[]; avoid: readonly SiteRect[]; keepOut?: SiteRect; count: number; y: number }>;
+  /** The campus's own evening switch, when its model glows too: the city's glow reads the same one. */
+  evening?: EveningUniform;
 }
 
 export interface City {
@@ -185,6 +207,8 @@ export interface City {
   onSite: Group;
   /** How many mapped buildings and trees stand, and how many far blocks. */
   counts: { buildings: number; trees: number; far: number; vehicles: number; poles: number; people: number };
+  /** Day or evening: windows, shops, signs, street lamps and the traffic's lamps light up. */
+  setEvening(on: boolean): void;
   dispose(): void;
 }
 
@@ -355,9 +379,10 @@ function canvasTexture(canvas: HTMLCanvasElement): Texture {
  * 3.1 m, bays of 3 m, a darker ground floor of shutters — so thousands of
  * buildings are one instanced draw per tile.
  */
-function farMaterial(): MeshStandardMaterial {
+function farMaterial(evening: EveningUniform): MeshStandardMaterial {
   const mat = new MeshStandardMaterial({ roughness: 0.92 });
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms['cityEvening'] = evening;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vFarLocal;\nvarying vec3 vFarNormal;\nvarying vec3 vFarSize;')
       .replace(
@@ -368,7 +393,24 @@ function farMaterial(): MeshStandardMaterial {
   vFarSize = vec3( length( instanceMatrix[ 0 ].xyz ), length( instanceMatrix[ 1 ].xyz ), length( instanceMatrix[ 2 ].xyz ) );`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vFarLocal;\nvarying vec3 vFarNormal;\nvarying vec3 vFarSize;')
+      .replace('#include <common>', `#include <common>\nvarying vec3 vFarLocal;\nvarying vec3 vFarNormal;\nvarying vec3 vFarSize;\nuniform float cityEvening;\n${WINDOW_GLSL}`)
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+  // In the evening about half the windows light, and every shop.
+  if ( cityEvening > 0.0 && abs( vFarNormal.y ) < 0.5 ) {
+    float along = abs( vFarNormal.x ) > 0.5 ? ( vFarLocal.z + 0.5 ) * vFarSize.z : ( vFarLocal.x + 0.5 ) * vFarSize.x;
+    float up = ( vFarLocal.y + 0.5 ) * vFarSize.y;
+    float bay = fract( along / 3.0 );
+    float storey = fract( up / 3.1 );
+    float pane = step( 0.22, bay ) * step( bay, 0.78 ) * step( 0.3, storey ) * step( storey, 0.78 );
+    float shop = 1.0 - step( 3.1, up );
+    // Which window: its bay and storey, and which block (by its size) and face.
+    vec2 cell = vec2( floor( along / 3.0 ), floor( up / 3.1 ) ) + vFarSize.xz * 7.13 + vFarNormal.xz * 3.7;
+    totalEmissiveRadiance += eveningWindow( cell ) * pane * ( 1.0 - shop ) * 0.8 * cityEvening;
+    totalEmissiveRadiance += vec3( 1.0, 0.7, 0.4 ) * shop * step( 0.4, storey ) * step( storey, 0.85 ) * 0.35 * cityEvening;
+  }`,
+      )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -586,6 +628,41 @@ function tiled(geo: BufferGeometry, mat: Material, list: Array<{ m: Matrix4; c: 
   });
 }
 
+/** A plane lying flat, its face up. */
+const FLAT = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
+
+/** A soft round glow, bright in the middle and gone at the edge: a pool of light on the ground. */
+function glowTexture(): Texture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const g = canvas.getContext('2d');
+  if (g) {
+    const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    r.addColorStop(0, 'rgba(255,255,255,1)');
+    r.addColorStop(0.35, 'rgba(255,255,255,0.55)');
+    r.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = r;
+    g.fillRect(0, 0, 128, 128);
+  }
+  const t = new CanvasTexture(canvas);
+  t.colorSpace = SRGBColorSpace;
+  return t;
+}
+
+/** Light added onto what is under it, never hidden in the haze's colour, never writing depth. */
+function glowMaterial(map: Texture, colour: string, opacity: number): MeshBasicMaterial {
+  return new MeshBasicMaterial({ map, color: colour, transparent: true, opacity, blending: AdditiveBlending, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+}
+
+/** One instanced mesh of `geo` at every matrix, casting no shadow. */
+function glowPools(geo: BufferGeometry, mat: Material, at: readonly Matrix4[]): InstancedMesh {
+  const mesh = new InstancedMesh(geo, mat, Math.max(at.length, 1));
+  mesh.count = at.length;
+  at.forEach((m, k) => mesh.setMatrixAt(k, m));
+  mesh.computeBoundingSphere();
+  return mesh;
+}
+
 /** One frame's pause, so a long build does not hold the page still. */
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
@@ -604,6 +681,10 @@ export async function buildCity(setup: CitySetup): Promise<City> {
   const group = new Group();
   const ground: Object3D[] = [];
   const { data, site, extent, groundY } = setup;
+  // The evening switch every glowing shader reads; and what shows only then.
+  const evening = setup.evening ?? eveningUniform();
+  const night = new Group();
+  night.visible = false;
   const farOuter = setup.light ? setup.farOuter * 0.7 : setup.farOuter;
 
   // ── Ground: the mapped square, the far city's ground under and round it ──
@@ -671,7 +752,7 @@ export async function buildCity(setup: CitySetup): Promise<City> {
     const area = Math.abs(outlineArea(b.outline));
     return urbanPlan(area, urbanStoreys(area, b.levels, i), i);
   });
-  const neighbours = buildNeighbours(footprints, plans, { detailRadius: setup.light ? 0 : 300, street: streetFront(data) });
+  const neighbours = buildNeighbours(footprints, plans, { detailRadius: setup.light ? 0 : 300, street: streetFront(data), evening });
   disposables.push(neighbours);
   neighbours.group.position.y = groundY;
   group.add(neighbours.group);
@@ -694,7 +775,8 @@ export async function buildCity(setup: CitySetup): Promise<City> {
   // ── Traffic: cars, CNGs, rickshaws and buses on the mapped roads ─────────
   await nextFrame();
   // The traffic, and rickshaws waiting for fares along the campus's edge (#1016).
-  const vehicles = [...roadTraffic(data, site, setup.light ? 2 : 1), ...rickshawStands(data, site)];
+  const traffic = roadTraffic(data, site, setup.light ? 2 : 1);
+  const vehicles = [...traffic, ...rickshawStands(data, site)];
   const vehicleMat = keep(new MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25 }));
   const shapes: Record<VehicleKind, BufferGeometry> = {
     car: keep(vehicleGeometry('car')),
@@ -746,6 +828,49 @@ export async function buildCity(setup: CitySetup): Promise<City> {
     group.add(wires);
   }
 
+  // ── Street lamps: an arm over the road from most poles, lit in the evening ──
+  const lamps = streetLamps(poles);
+  const pool = keep(glowTexture());
+  if (lamps.length > 0) {
+    const q = new Quaternion();
+    const up = new Vector3(0, 1, 0);
+    const at = lamps.map((l) => new Matrix4().compose(new Vector3(l.x, groundY, -l.y), q.setFromAxisAngle(up, l.turn), new Vector3(1, 1, 1)));
+    // The arm back to the pole, and the lamp's head, lit in the evening.
+    const arms = glowPools(keep(new BoxGeometry(1.5, 0.08, 0.08).translate(-0.7, 8.55, 0)), keep(new MeshStandardMaterial({ color: '#8d8a83', roughness: 0.9 })), at);
+    const head = keep(eveningGlow(new MeshStandardMaterial({ color: '#d9d5ca', roughness: 0.6 }), evening, 2.2, [1.0, 0.72, 0.38]));
+    const heads = glowPools(keep(new BoxGeometry(0.55, 0.14, 0.26).translate(0, 8.5, 0)), head, at);
+    group.add(arms, heads);
+    // A pool of sodium light on the road under each.
+    night.add(
+      glowPools(
+        keep(new PlaneGeometry(18, 18)),
+        keep(glowMaterial(pool, '#ffa648', 0.42)),
+        lamps.map((l) => new Matrix4().compose(new Vector3(l.x + Math.cos(l.turn), groundY + 0.09, -(l.y + Math.sin(l.turn))), FLAT, new Vector3(1, 1, 1))),
+      ),
+    );
+  }
+
+  // ── The traffic's lamps, and the road they light ahead ──────────────────
+  const carLamps = vehicleLamps(traffic);
+  if (carLamps.length > 0) {
+    const bulb = keep(new BoxGeometry(0.22, 0.14, 0.22));
+    const headMat = keep(new MeshBasicMaterial({ color: '#fff1d0' }));
+    const tailMat = keep(new MeshBasicMaterial({ color: '#ff2a18' }));
+    for (const kind of ['head', 'tail'] as const) {
+      const list = carLamps.filter((l) => l.kind === kind);
+      night.add(glowPools(bulb, kind === 'head' ? headMat : tailMat, list.map((l) => new Matrix4().makeTranslation(l.x, groundY + l.h, -l.y))));
+    }
+    const beam = keep(new PlaneGeometry(9, 4));
+    const ahead = traffic
+      .filter((v) => v.kind !== 'rickshaw')
+      .map((v) => {
+        const q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), v.turn).multiply(FLAT);
+        const reach = v.kind === 'bus' ? 9.5 : v.kind === 'car' ? 6.5 : 5.5;
+        return new Matrix4().compose(new Vector3(v.x + Math.cos(v.turn) * reach, groundY + 0.1, -(v.y + Math.sin(v.turn) * reach)), q, new Vector3(1, 1, 1));
+      });
+    night.add(glowPools(beam, keep(glowMaterial(pool, '#fff0d0', 0.22)), ahead));
+  }
+
   // ── People: on the footpaths near the campus, and on its plazas ─────────
   const personShapes = personGeometry();
   keep(personShapes.clothes);
@@ -764,7 +889,7 @@ export async function buildCity(setup: CitySetup): Promise<City> {
 
   // ── The far city: one instanced box per block of flats ───────────────────
   const unit = keep(new BoxGeometry(1, 1, 1));
-  const farMat = keep(farMaterial());
+  const farMat = keep(farMaterial(evening));
   const up = new Vector3(0, 1, 0);
   const q = new Quaternion();
   const list = blocks.map((b) => {
@@ -776,12 +901,17 @@ export async function buildCity(setup: CitySetup): Promise<City> {
     };
   });
   for (const mesh of tiled(unit, farMat, list, 400)) group.add(mesh);
+  group.add(night);
 
   return {
     group,
     ground,
     onSite,
     counts: { buildings: footprints.length, trees: trees.length, far: blocks.length, vehicles: vehicles.length, poles: poles.length, people: walkers.length + standing },
+    setEvening(on) {
+      evening.value = on ? 1 : 0;
+      night.visible = on;
+    },
     dispose() {
       for (const d of disposables) d.dispose();
     },
