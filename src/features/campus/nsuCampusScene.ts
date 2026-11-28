@@ -824,6 +824,10 @@ export function createNsuCampusScene(
           hazeTo: 1900,
           skyScale: 5000,
         });
+        // The reader may have chosen evening already: the sky follows at once,
+        // not only once the city has built (or never, if it fails).
+        daylight.setEvening(eveningOn);
+        invalidate();
         const built = await cityModule.buildCity({
           evening,
           data: data.NSU_SURROUNDINGS,
