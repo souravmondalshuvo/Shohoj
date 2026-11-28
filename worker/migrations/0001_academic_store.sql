@@ -48,7 +48,7 @@ CREATE TABLE semesters (
   name           TEXT    NOT NULL,
   year           INTEGER NOT NULL,
   season         TEXT    NOT NULL,
-  session_id     TEXT,
+  session_id     INTEGER,
   status         TEXT    NOT NULL,
   start_date     TEXT,
   end_date       TEXT,
