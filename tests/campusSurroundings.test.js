@@ -5,7 +5,8 @@
  * says, or a likely height for the plot; street trees keep off roads,
  * buildings, water and the campus; the illustrative city stays in its ring;
  * shops face only the streets; people keep to footpaths and plazas, and
- * rickshaws wait at the kerb by the campus.
+ * rickshaws wait at the kerb by the campus; street lamps reach out over the
+ * road, and the traffic's lamps are at its front and back.
  * All of it is seeded, so it repeats exactly.
  */
 
@@ -13,7 +14,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { NSU_SITE } from '../src/core/campusNsu.ts';
-import { farCity, insidePolygon, outlineArea, pedestrians, plazaPeople, rickshawStands, roadTraffic, streetFront, streetPoles, streetTrees, urbanStoreys } from '../src/core/campusSurroundings.ts';
+import { farCity, insidePolygon, outlineArea, pedestrians, plazaPeople, rickshawStands, roadTraffic, streetFront, streetLamps, streetPoles, streetTrees, urbanStoreys, vehicleLamps } from '../src/core/campusSurroundings.ts';
 import { BRACU_SURROUNDINGS } from '../src/core/surroundingsBracu.generated.ts';
 import { NSU_SURROUNDINGS } from '../src/core/surroundingsNsu.generated.ts';
 import { urbanPlan } from '../src/features/campus/rsNeighbours.ts';
@@ -250,4 +251,38 @@ test('rickshaws wait in rows at the kerb next to the campus, never on it', () =>
         assert.ok(Math.hypot(dx, dy) <= 25, `${Math.hypot(dx, dy).toFixed(1)} m from the campus`);
     }
     assert.ok(rickshawStands(NSU_SURROUNDINGS, NSU_SITE, 1).length <= 12);
+});
+
+test('street lamps hang over the road from most poles', () => {
+    const { poles } = streetPoles(NSU_SURROUNDINGS, NSU_SITE);
+    const lamps = streetLamps(poles);
+    assert.deepEqual(streetLamps(poles), lamps);
+    // About one in five is out.
+    assert.ok(lamps.length > poles.length * 0.7 && lamps.length < poles.length * 0.9, `${lamps.length} of ${poles.length}`);
+    const roads = NSU_SURROUNDINGS.roads.filter((r) => !r.kind.startsWith('water-'));
+    for (const l of lamps) {
+        // Each at the end of an arm 1.4 m out from a pole, over a carriageway.
+        assert.ok(poles.some((p) => Math.abs(Math.hypot(p.x - l.x, p.y - l.y) - 1.4) < 1e-9), `no pole under ${l.x},${l.y}`);
+        assert.ok(onCarriageway([l.x, l.y], roads), `not over a road at ${l.x},${l.y}`);
+    }
+});
+
+test('headlamps lead and tail-lamps follow; rickshaws carry none', () => {
+    const lamps = vehicleLamps([
+        { x: 10, y: 5, turn: Math.PI / 2, kind: 'car', tone: 0 },
+        { x: 0, y: 0, turn: 0, kind: 'cng', tone: 0 },
+        { x: 0, y: 0, turn: 0, kind: 'rickshaw', tone: 0 },
+    ]);
+    assert.equal(lamps.length, 4 + 2);
+    const car = lamps.slice(0, 4);
+    // Heading north: heads north of the car, tails south, a pair abreast each end.
+    for (const l of car.filter((x) => x.kind === 'head')) assert.ok(Math.abs(l.y - (5 + 2.16)) < 1e-9 && Math.abs(Math.abs(l.x - 10) - 0.62) < 1e-9);
+    for (const l of car.filter((x) => x.kind === 'tail')) assert.ok(Math.abs(l.y - (5 - 2.16)) < 1e-9);
+    // A CNG's one headlamp is on its middle.
+    const cng = lamps.slice(4);
+    assert.deepEqual(cng.map((l) => [l.kind, l.x, l.y]), [['head', 1.31, 0], ['tail', -1.31, 0]]);
+    // The real traffic: two lamps a car, never on a rickshaw.
+    const traffic = roadTraffic(NSU_SURROUNDINGS, NSU_SITE);
+    const lit = traffic.filter((v) => v.kind !== 'rickshaw');
+    assert.ok(vehicleLamps(traffic).length >= lit.length * 2);
 });
