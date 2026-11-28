@@ -38,6 +38,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import { polygonArea, type Point, type RsRect } from '../../core/campusBracuRs.ts';
 import { capGeometry, gableGeometry, grimed, rectCorners, wallGeometry, weathered } from './rsBuildings.ts';
+import { eveningGlow, eveningWindows, type EveningUniform } from './evening.ts';
 import { CITY_WINDOW, VILLAGE_WINDOW, brick, concrete, corrugated, facadeSet, rng, shutter, signboard, type SurfaceTextures } from './rsTextures.ts';
 
 /** Colour washes seen on Savar's houses: off-white, cream, yellow, sky, mint, salmon. */
@@ -201,6 +202,14 @@ export interface Neighbours {
   dispose(): void;
 }
 
+/** The window in a façade tile (rsTextures facadeOver, CITY_WINDOW), as fractions of the tile: 3 m wide, 3.2 m tall. */
+const CITY_PANE = {
+  u1: (3 - CITY_WINDOW.width) / 2 / 3,
+  u2: (3 + CITY_WINDOW.width) / 2 / 3,
+  v1: CITY_WINDOW.sill / 3.2,
+  v2: (CITY_WINDOW.sill + CITY_WINDOW.height) / 3.2,
+};
+
 /** A Dhaka neighbourhood's extras: wide grilled windows, and relief on the nearer blocks. */
 export interface CityStyle {
   /**
@@ -215,6 +224,11 @@ export interface CityStyle {
    * floor, under their signboards; without it, no side does.
    */
   street?: (p: readonly [number, number], reach: number) => boolean;
+  /**
+   * The evening switch the city shares (evening.ts). With it, windows light
+   * up in the evening, and the open shops and signboards glow.
+   */
+  evening?: EveningUniform;
 }
 
 /** Roof slabs in a Dhaka neighbourhood: mostly bare concrete, some washed pale, some stained, a few painted red oxide or green against the rain. */
@@ -266,6 +280,7 @@ export function buildNeighbours(
     // The walls' u runs a unit per 4 m; with this repeat, 3 m to a unit of the map's.
     const m = grimed(new MeshStandardMaterial({ map, roughness: 0.95 }), 3);
     if (set.normalMap) m.normalMap = set.normalMap;
+    if (city?.evening) eveningWindows(m, city.evening, CITY_PANE);
     return keep(m);
   };
   const washMats = set.maps.map(facade);
@@ -574,13 +589,18 @@ export function buildNeighbours(
   if (shutters.length + openings.length > 0) {
     const shutterMap = keep(shutter(731));
     addTinted(unit, keep(new MeshStandardMaterial({ map: shutterMap, roughness: 0.5, metalness: 0.35 })), shutters, false);
-    // An open shop: its dim inside, seen past the street's glare.
-    addInstanced(unit, keep(new MeshStandardMaterial({ color: '#221e1a', roughness: 0.9 })), openings);
+    // An open shop: its dim inside, seen past the street's glare; lit in the evening.
+    const inside = keep(new MeshStandardMaterial({ color: '#221e1a', roughness: 0.9 }));
+    if (city?.evening) eveningGlow(inside, city.evening, 1, [1.0, 0.78, 0.5]);
+    addInstanced(unit, inside, openings);
   }
   signs.forEach((list, k) => {
     if (list.length === 0) return;
     const map = keep(signboard(741 + k));
-    addTinted(unit, keep(new MeshStandardMaterial({ map, roughness: 0.55 })), list, false);
+    // Lit from behind or by a tube over it in the evening, in its own paint.
+    const board = keep(new MeshStandardMaterial({ map, roughness: 0.55 }));
+    if (city?.evening) eveningGlow(board, city.evening, 0.8);
+    addTinted(unit, board, list, false);
   });
   if (pots.length > 0) {
     const bush = keep(new IcosahedronGeometry(0.55, 0));
