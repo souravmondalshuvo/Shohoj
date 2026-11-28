@@ -92,6 +92,7 @@ import {
 } from './campusModel.ts';
 import type { City, Daylight } from './citySurroundings.ts';
 import { bracuSurfaceKind, detailModel } from './modelSurfaces.ts';
+import { BRACU_GLOWS, EVENING_LIGHT, eveningUniform, glowModel } from './evening.ts';
 
 export type RoomStatus = 'free' | 'busy';
 
@@ -148,6 +149,8 @@ export interface CampusSceneHandle {
     setHighlight(code: string | null): void;
     /** Mirror the "only free rooms" filter: busy rooms dim, free rooms glow. */
     setOnlyFree(onlyFree: boolean): void;
+    /** Day, or evening: the sun down, the tower's rooms and the city lit. */
+    setEvening(on: boolean): void;
     dispose(): void;
 }
 
@@ -1042,6 +1045,7 @@ export function createCampusScene(
         hemi.intensity = MODEL_LIGHTING.hemisphere;
         sun.color.set(MODEL_LIGHTING.sunColor);
         sun.intensity = MODEL_LIGHTING.sun;
+        relight();
         // Slabs grow to the model's floor plate so the live room layer sits
         // inside the building rather than floating in its atrium.
         modelSlabGeometry = new RoundedBoxGeometry(
@@ -1138,6 +1142,38 @@ export function createCampusScene(
     // the sky light are part of every program's key.
     let daylight: Daylight | null = null;
     let city: City | null = null;
+    // Evening: the reader's switch, read by every glowing shader in the tower
+    // and the city. The day's light is kept while it is on, to go back to.
+    const evening = eveningUniform();
+    let eveningOn = false;
+    let dayRig: { ambient: number; sky: Color; ground: Color; hemisphere: number; sunColor: Color; sun: number } | null = null;
+    function applyEvening(): void {
+        evening.value = eveningOn ? 1 : 0;
+        if (eveningOn) {
+            dayRig ??= { ambient: ambient.intensity, sky: hemi.color.clone(), ground: hemi.groundColor.clone(), hemisphere: hemi.intensity, sunColor: sun.color.clone(), sun: sun.intensity };
+            ambient.intensity = EVENING_LIGHT.ambient;
+            hemi.color.set(EVENING_LIGHT.sky);
+            hemi.groundColor.set(EVENING_LIGHT.ground);
+            hemi.intensity = EVENING_LIGHT.hemisphere;
+            sun.color.set(EVENING_LIGHT.sunColor);
+            sun.intensity = EVENING_LIGHT.sun;
+        } else if (dayRig) {
+            ambient.intensity = dayRig.ambient;
+            hemi.color.copy(dayRig.sky);
+            hemi.groundColor.copy(dayRig.ground);
+            hemi.intensity = dayRig.hemisphere;
+            sun.color.copy(dayRig.sunColor);
+            sun.intensity = dayRig.sun;
+            dayRig = null;
+        }
+        daylight?.setEvening(eveningOn);
+        city?.setEvening(eveningOn);
+    }
+    /** The day's light was just set anew (the model, then the city, arriving): keep it, and stay in the evening if it is. */
+    function relight(): void {
+        dayRig = null;
+        applyEvening();
+    }
     const small = Math.min(window.innerWidth, window.innerHeight) < 600;
     type CityModule = typeof import('./citySurroundings.ts');
     type CityData = typeof import('../../core/surroundingsBracu.generated.ts');
@@ -1154,6 +1190,7 @@ export function createCampusScene(
             hazeTo: 1700,
             skyScale: 5000,
         });
+        daylight.setEvening(eveningOn);
     }
 
     async function addCity(module: CityModule, data: CityData): Promise<void> {
@@ -1161,6 +1198,7 @@ export function createCampusScene(
         const xs = plot.map((p) => p[0]);
         const ys = plot.map((p) => p[1]);
         const built = await module.buildCity({
+            evening,
             data: data.BRACU_SURROUNDINGS,
             // The whole plot is the campus's; only the model's own site, which
             // the section cut can open, is cut out of the city's ground.
@@ -1202,6 +1240,7 @@ export function createCampusScene(
         ambient.intensity = CITY_LIGHTING.ambient;
         hemi.intensity = CITY_LIGHTING.hemisphere;
         sun.intensity = CITY_LIGHTING.sun;
+        relight();
         invalidate();
     }
 
@@ -1233,9 +1272,11 @@ export function createCampusScene(
                 detailModel(
                     gltf.scene,
                     // The tower's floor plate (its plaster's extent): the rooms inside it stay clean.
-                    { tile: 0.6, groundY: MODEL_GROUND_Y, indoors: { x1: -32, x2: 32, z1: -29.2, z2: 26.7 } },
+                    { tile: 0.6, groundY: MODEL_GROUND_Y, indoors: { x1: -32, x2: 32, z1: -29.2, z2: 26.7, top: 13 * FLOOR_GAP }, evening },
                     bracuSurfaceKind,
                 );
+                // Its glazing and the lift's light glow in the evening.
+                glowModel(gltf.scene, evening, BRACU_GLOWS);
                 return gltf;
             })
             .then((gltf) =>
@@ -1820,6 +1861,12 @@ export function createCampusScene(
         setOnlyFree(next) {
             onlyFree = next;
             refreshRoomColors();
+            invalidate();
+        },
+        setEvening(on) {
+            if (on === eveningOn) return;
+            eveningOn = on;
+            applyEvening();
             invalidate();
         },
         dispose() {
