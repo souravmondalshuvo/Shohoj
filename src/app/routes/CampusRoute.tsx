@@ -211,6 +211,7 @@ export function Component({
   // DOM room list — the accessible layer the 3D view mirrors.
   const [search, setSearch] = useState('');
   const [onlyFree, setOnlyFree] = useState(false);
+  const [evening, setEvening] = useState(false);
   // A brief shimmer over the map while a manual refresh is in flight (#385
   // liveness) — the feed is honest about being live, so refetching shows it.
   const [refreshing, setRefreshing] = useState(false);
@@ -486,6 +487,9 @@ export function Component({
   useEffect(() => {
     sceneRef.current?.setOnlyFree(onlyFree);
   }, [onlyFree, model]);
+  useEffect(() => {
+    sceneRef.current?.setEvening(evening);
+  }, [evening, model]);
 
   const checkLocation = useCallback(() => {
     if (!('geolocation' in navigator)) {
@@ -676,6 +680,17 @@ export function Component({
               />
               Only free rooms
             </label>
+            {webglOk && (
+              <label className="campus-freefilter">
+                <input
+                  type="checkbox"
+                  data-testid="campus-evening"
+                  checked={evening}
+                  onChange={(e) => setEvening(e.target.checked)}
+                />
+                Evening
+              </label>
+            )}
           </form>
 
           {webglOk ? (
@@ -757,8 +772,8 @@ export function Component({
               tall as OpenStreetMap says where it has a storey count (few do) and otherwise a likely
               height for its plot. Their finishes, balconies, shops, signboards and rooftops, the
               weathering on the tower, the paving on the plot, the street trees, the traffic, the
-              waiting rickshaws, the people, the poles and cables, and the city past 500 m out to
-              the horizon are illustrative.
+              waiting rickshaws, the people, the poles and cables, the evening&apos;s lit windows,
+              shops and street lamps, and the city past 500 m out to the horizon are illustrative.
             </p>
             <div className="campus-evidence-links">
               <a href="https://www.bracu.ac.bd/campus-360" target="_blank" rel="noreferrer">
