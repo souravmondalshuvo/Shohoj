@@ -126,6 +126,26 @@ test('the campus model loads, and opening a floor keeps it', async ({ page }) =>
   await expect(canvas).toHaveAttribute('data-model-state', 'loaded');
 });
 
+test('the evening switch lights the map, and turns back to day', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  await openNsuCampus(page);
+  const canvas = page.getByTestId('campus-canvas');
+  await expect(canvas).toHaveAttribute('data-model-state', 'loaded', { timeout: 20_000 });
+  const evening = page.getByTestId('campus-evening');
+  await expect(evening).not.toBeChecked();
+  await evening.check();
+  await expect(evening).toBeChecked();
+  // The map keeps working in the evening: a floor still opens.
+  await page.getByTestId('campus-buildings').getByRole('button', { name: 'SAC', exact: true }).click();
+  await page.getByTestId('campus-floors').getByRole('button', { name: /^Floor 4/ }).click();
+  await expect(page.getByTestId('campus-room-list')).toContainText('SAC414');
+  await evening.uncheck();
+  await expect(evening).not.toBeChecked();
+  await expect(canvas).toHaveAttribute('data-model-state', 'loaded');
+  expect(errors).toEqual([]);
+});
+
 test('clicking a building in the model opens the storey under the pointer', async ({ page }) => {
   await openNsuCampus(page);
   const canvas = page.getByTestId('campus-canvas');
