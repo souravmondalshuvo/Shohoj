@@ -386,6 +386,8 @@ export function roadTraffic(data: Surroundings, site: SiteRect, density = 1): Ve
 export interface Pole {
   x: number;
   y: number;
+  /** Heading from the pole toward its road's middle, radians from +x toward +y: where a lamp's arm reaches. */
+  road: number;
 }
 
 /**
@@ -435,7 +437,7 @@ export function streetPoles(
           prev = -1;
           continue;
         }
-        poles.push({ x: p[0], y: p[1] });
+        poles.push({ x: p[0], y: p[1], road: Math.atan2(-ux * side, uy * side) });
         if (prev >= 0) spans.push([prev, poles.length - 1]);
         prev = poles.length - 1;
       }
@@ -443,6 +445,65 @@ export function streetPoles(
     }
   }
   return { poles, spans };
+}
+
+/** A street lamp at the end of a pole's arm, over the road. */
+export interface StreetLamp {
+  x: number;
+  y: number;
+  /** Heading of the arm, from the pole out over the road. */
+  turn: number;
+}
+
+/**
+ * The lamps on the poles: one at the end of an arm reaching 1.4 m out over
+ * the road from most poles, and about one pole in five with its lamp out, as
+ * on any Dhaka street. Seeded.
+ */
+export function streetLamps(poles: readonly Pole[], seed = 4950): StreetLamp[] {
+  const r = seeded(seed);
+  const lamps: StreetLamp[] = [];
+  for (const p of poles) {
+    if (r() < 0.2) continue;
+    lamps.push({ x: p.x + Math.cos(p.road) * 1.4, y: p.y + Math.sin(p.road) * 1.4, turn: p.road });
+  }
+  return lamps;
+}
+
+/** A vehicle's lamp: a headlamp at its front or a tail-lamp at its back, `h` metres up. */
+export interface VehicleLamp {
+  x: number;
+  y: number;
+  h: number;
+  kind: 'head' | 'tail';
+}
+
+/** Where each kind carries its lamps: half its length, their height, and how far out from the middle (a CNG has one headlamp). */
+const LAMPS: Record<VehicleKind, { half: number; h: number; spread: readonly number[] } | null> = {
+  car: { half: 2.16, h: 0.66, spread: [-0.62, 0.62] },
+  cng: { half: 1.31, h: 0.9, spread: [0] },
+  bus: { half: 5.26, h: 0.78, spread: [-0.95, 0.95] },
+  // A cycle rickshaw carries no lamp worth drawing.
+  rickshaw: null,
+};
+
+/** Every headlamp and tail-lamp on `vehicles`, at the front and back of each along its heading. */
+export function vehicleLamps(vehicles: readonly Vehicle[]): VehicleLamp[] {
+  const lamps: VehicleLamp[] = [];
+  for (const v of vehicles) {
+    const spec = LAMPS[v.kind];
+    if (!spec) continue;
+    const fx = Math.cos(v.turn);
+    const fy = Math.sin(v.turn);
+    for (const s of spec.spread) {
+      // Across the vehicle: to its left is (-fy, fx).
+      const ax = v.x - fy * s;
+      const ay = v.y + fx * s;
+      lamps.push({ x: ax + fx * spec.half, y: ay + fy * spec.half, h: spec.h, kind: 'head' });
+      lamps.push({ x: ax - fx * spec.half, y: ay - fy * spec.half, h: spec.h, kind: 'tail' });
+    }
+  }
+  return lamps;
 }
 
 /**
