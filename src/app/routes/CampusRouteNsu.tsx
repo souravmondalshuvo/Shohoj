@@ -138,6 +138,7 @@ export function NsuCampus({ siteRoot = '../' }: NsuCampusProps = {}) {
   const [webglOk, setWebglOk] = useState(true);
   const [modelState, setModelState] = useState<ExteriorModelState | null>(null);
   const [location, setLocation] = useState<LocationState>({ phase: 'idle' });
+  const [evening, setEvening] = useState(false);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const deepLinkConsumed = useRef(false);
@@ -331,6 +332,9 @@ export function NsuCampus({ siteRoot = '../' }: NsuCampusProps = {}) {
   useEffect(() => {
     sceneRef.current?.setHighlight(selectedRoom);
   }, [selectedRoom, model]);
+  useEffect(() => {
+    sceneRef.current?.setEvening(evening);
+  }, [evening, model]);
 
   const checkLocation = useCallback(() => {
     if (!('geolocation' in navigator)) {
@@ -515,6 +519,17 @@ export function NsuCampus({ siteRoot = '../' }: NsuCampusProps = {}) {
             >
               Find
             </button>
+            {webglOk && (
+              <label className="campus-freefilter">
+                <input
+                  type="checkbox"
+                  data-testid="campus-evening"
+                  checked={evening}
+                  onChange={(e) => setEvening(e.target.checked)}
+                />
+                Evening
+              </label>
+            )}
             {searchMiss && (
               <span className="shell-muted" data-testid="campus-search-miss" role="status">
                 No single timetabled room matches “{search.trim()}”.
@@ -712,9 +727,9 @@ export function NsuCampus({ siteRoot = '../' }: NsuCampusProps = {}) {
               building stands is OpenStreetMap&apos;s storey count where it has one (only a handful
               do) and otherwise a likely height for a plot that size. Their finishes, balconies,
               shops, signboards and rooftops, the street trees, the traffic, the waiting rickshaws,
-              the people, the poles and cables, the brick courses and paving joints on the campus
-              itself, and the city past 500 m out to the horizon are illustrative, not where
-              anything really is.
+              the people, the poles and cables, the evening&apos;s lit windows, shops and street
+              lamps, the brick courses and paving joints on the campus itself, and the city past 500
+              m out to the horizon are illustrative, not where anything really is.
             </p>
             <p>
               <strong>Timetable:</strong> NSU&apos;s section list for term {SNAPSHOT.term}, as
