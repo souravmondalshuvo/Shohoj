@@ -36,6 +36,7 @@ import {
   DirectionalLight,
   Float32BufferAttribute,
   FogExp2,
+  Group,
   HemisphereLight,
   InstancedMesh,
   type Material,
@@ -80,10 +81,12 @@ import {
   rsSiteBounds,
   type Point,
 } from '../../core/campusBracuRs.ts';
+import { rsStreetLife } from '../../core/campusRsStreets.ts';
 import { SELECT_TINT, buildBuildings, type BuiltBuilding } from './rsBuildings.ts';
 import { GROUND_EXTENT, groundMaterial, groundTexture, paintGround } from './rsGround.ts';
 import { buildCountry, countryPlan, countryScatter, drawNearCrop, paintCountry } from './rsLandscape.ts';
 import { buildNeighbours } from './rsNeighbours.ts';
+import { crowd, personKit, vehicleMeshes } from './streetLife.ts';
 import { createPost } from './rsPost.ts';
 import { brick, groundDetail, plaster, rng } from './rsTextures.ts';
 import { buildTrees } from './rsTrees.ts';
@@ -558,6 +561,17 @@ export function createRsCampusScene(container: HTMLElement, options: RsSceneOpti
       const neighbours = buildNeighbours(RS_NEIGHBOURS);
       disposables.push(neighbours);
       scene.add(neighbours.group);
+    }
+
+    // ── Street life: students about the campus, people and traffic on the ──
+    // roads outside, rickshaws waiting at the gate. Illustrative (#1020).
+    {
+      const life = rsStreetLife(light ? 2 : 1);
+      const group = new Group();
+      for (const mesh of vehicleMeshes(life.vehicles, 0, track)) group.add(mesh);
+      const people = personKit(track);
+      for (const mesh of crowd([...life.walkers, ...life.students], 0, people.shapes, people.mat)) group.add(mesh);
+      scene.add(group);
     }
 
     // ── Ponds ───────────────────────────────────────────────────────────────
