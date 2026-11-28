@@ -291,7 +291,9 @@ export function RsCampus() {
           <strong>Illustrative:</strong> the country past the mapped area, about 300 m from the wall
           onward. Its fields, villages, trees, ponds and brick kilns are laid out to look like the
           land round Savar in the dry season, not where they really are. The highway follows its
-          OpenStreetMap line for about a kilometre each way, then carries straight on.
+          OpenStreetMap line for about a kilometre each way, then carries straight on. The students
+          about the campus, the people and traffic on the roads, and the rickshaws waiting at the
+          gate are illustrative too: how many, not where anyone really is.
         </p>
         <div className="campus-evidence-links">
           <a href={OSM_CAMPUS_URL} target="_blank" rel="noreferrer">
