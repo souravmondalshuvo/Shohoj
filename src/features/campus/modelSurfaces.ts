@@ -24,6 +24,8 @@
 import type { Material, MeshStandardMaterial, Object3D } from 'three';
 import { Mesh } from 'three';
 
+import type { EveningUniform } from './evening.ts';
+
 /** What a material is drawn as. */
 export type SurfaceKind = 'brick' | 'masonry' | 'concrete' | 'render';
 
@@ -72,7 +74,13 @@ export interface SurfaceOptions {
    * deeper than 2.5 m inside it nothing weathers, so a room's walls stay
    * clean when a floor is opened. Without it, everywhere weathers.
    */
-  indoors?: { x1: number; x2: number; z1: number; z2: number };
+  indoors?: { x1: number; x2: number; z1: number; z2: number; top?: number };
+  /**
+   * The evening switch (evening.ts). With it and `indoors`, rendered plaster
+   * deeper than 2.5 m inside the plate lights up in the evening: the rooms,
+   * seen through the façade.
+   */
+  evening?: EveningUniform;
 }
 
 const GLSL = `
@@ -102,7 +110,11 @@ export function detailSurface(mat: MeshStandardMaterial, kind: SurfaceKind, opti
   const concrete = kind === 'concrete';
   const render = kind === 'render';
   const indoors = options.indoors;
+  // Only rooms light up: a rendered wall, inside a floor plate.
+  const evening = render && indoors ? options.evening : undefined;
+  const lit = evening !== undefined;
   mat.onBeforeCompile = (shader) => {
+    if (evening) shader.uniforms['cityEvening'] = evening;
     shader.uniforms['msTile'] = { value: options.tile };
     shader.uniforms['msGround'] = { value: options.groundY };
     shader.uniforms['msIndoors'] = { value: indoors ? [indoors.x1, indoors.x2, indoors.z1, indoors.z2] : [0, 0, 0, 0] };
@@ -121,7 +133,21 @@ export function detailSurface(mat: MeshStandardMaterial, kind: SurfaceKind, opti
   vMsNormal = mat3( modelMatrix ) * msNormal;`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vMsWorld;\nvarying vec3 vMsNormal;\nuniform float msTile;\nuniform float msGround;\nuniform vec4 msIndoors;\n${GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vMsWorld;\nvarying vec3 vMsNormal;\nuniform float msTile;\nuniform float msGround;\nuniform vec4 msIndoors;\n${lit ? 'uniform float cityEvening;\n' : ''}${GLSL}`)
+      .replace(
+        '#include <emissivemap_fragment>',
+        lit
+          ? `#include <emissivemap_fragment>
+  {
+    // The rooms, lit: warm lamplight on their walls, deeper than 2.5 m in.
+    vec3 p = vMsWorld;
+    float inside = min( min( p.x - msIndoors.x, msIndoors.y - p.x ), min( p.z - msIndoors.z, msIndoors.w - p.z ) );
+    // Under the roof only: what stands on it is out in the evening.
+    float roofed = 1.0 - step( ${(indoors?.top ?? 1e4).toFixed(2)}, p.y );
+    totalEmissiveRadiance += vec3( 1.0, 0.8, 0.55 ) * diffuseColor.rgb * 0.55 * smoothstep( 0.5, 2.5, inside ) * roofed * cityEvening;
+  }`
+          : '#include <emissivemap_fragment>',
+      )
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
@@ -199,7 +225,7 @@ export function detailSurface(mat: MeshStandardMaterial, kind: SurfaceKind, opti
   }`,
       );
   };
-  mat.customProgramCacheKey = () => `model-surface-${kind}-${options.tile}${indoors ? '-indoors' : ''}`;
+  mat.customProgramCacheKey = () => `model-surface-${kind}-${options.tile}${indoors ? '-indoors' : ''}${lit ? '-lit' : ''}`;
   mat.needsUpdate = true;
   return mat;
 }
