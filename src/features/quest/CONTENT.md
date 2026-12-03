@@ -282,6 +282,19 @@ To find a shader built on a frame, record `shaderSource` calls between the
 `quest3d:` marks; a shader built twice with the same source differs only in
 its key, which `WebGLPrograms.getProgramCacheKey` lists.
 
+What remains is building the place, which the zone's constructor does in one
+go, so the page can neither draw nor take a tap until it ends. On an iPhone it
+was the longest pause of the load, about 0.75 s, most of it the ground. Keep
+that build lean: the ground's field makes no object per point it is asked
+about (`ground3d.ts`), a model built of repeated shapes takes them from
+`kit.shape`, which makes each shape and size once (a grove of trees is a few
+blobs and trunks, not a few per tree), and the sky's light starts in a task of
+its own. That cut the build by about a third at a phone's speed: in Chrome
+slowed four times, the longest pause fell from about 0.21 s to 0.15 s. Never
+reshape a geometry from `kit.shape`, it is shared; make a bent one (the boat's
+hull) with `new`. `tests/questGround.test.js` holds the drawn ground to
+`heightAt`, which everything standing on it asks.
+
 The people are rigged, animated models (`game/people3d.ts`): Quaternius's
 CC0 Universal Base Characters, moved by his CC0 Universal Animation Library,
 built into `assets/people/{man,woman}.glb.gz` by
