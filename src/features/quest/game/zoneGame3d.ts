@@ -252,8 +252,39 @@ class Kit {
     return thing;
   }
 
+  private readonly shapes = new Map<object, Map<string, BufferGeometry>>();
+  private readonly shared = new WeakSet<BufferGeometry>();
+
+  /**
+   * One geometry for every mesh of the same shape and size. A grove of trees
+   * is built from the same few blobs and trunks: made once each rather than
+   * once a tree, the zone is built in less time (the page holds still while
+   * it is) and the first frame has fewer to send to the graphics card. What
+   * this gives back is shared, so it is never reshaped: a shape bent after it
+   * is made (the boat's hull) is made with `new` instead.
+   */
+  shape<A extends (number | boolean)[], G extends BufferGeometry>(
+    Shape: new (...args: A) => G,
+    ...args: A
+  ): G {
+    let sizes = this.shapes.get(Shape);
+    if (!sizes) {
+      sizes = new Map();
+      this.shapes.set(Shape, sizes);
+    }
+    const id = args.join(',');
+    let geometry = sizes.get(id) as G | undefined;
+    if (!geometry) {
+      geometry = new Shape(...args);
+      sizes.set(id, geometry);
+      this.shared.add(geometry);
+      this.keep(geometry);
+    }
+    return geometry;
+  }
+
   mesh(geometry: BufferGeometry, material: Material, shadow = true): Mesh {
-    this.keep(geometry);
+    if (!this.shared.has(geometry)) this.keep(geometry);
     const mesh = new Mesh(geometry, material);
     mesh.castShadow = shadow;
     mesh.receiveShadow = true;
@@ -373,11 +404,14 @@ function buildWater(kit: Kit, scene: ZoneScene, river: { west: number; east: num
 /** A length of bamboo from `from` to `to`, with a node ring halfway. */
 function bamboo(kit: Kit, length: number, radius: number, colour = '#c7a45a'): Group {
   const group = new Group();
-  const pole = kit.mesh(new CylinderGeometry(radius, radius * 1.05, length, 7), kit.mat(colour));
+  const pole = kit.mesh(
+    kit.shape(CylinderGeometry, radius, radius * 1.05, length, 7),
+    kit.mat(colour),
+  );
   group.add(pole);
   for (const at of [-0.3, 0.2]) {
     const node = kit.mesh(
-      new CylinderGeometry(radius * 1.25, radius * 1.25, Math.min(0.05, length * 0.05), 7),
+      kit.shape(CylinderGeometry, radius * 1.25, radius * 1.25, Math.min(0.05, length * 0.05), 7),
       kit.mat('#9c7c3c'),
     );
     node.position.y = at * length;
@@ -393,14 +427,14 @@ function tree(kit: Kit, prop: Prop): Group {
   const banana = prop.kind === 'tree' && hash(prop.x, prop.y, 9) < 0.34;
   if (banana) {
     // A banana plant: a soft trunk and long leaves arching out.
-    const trunk = kit.mesh(new CylinderGeometry(0.08, 0.12, 1.1, 6), kit.mat('#8a9a4a'));
+    const trunk = kit.mesh(kit.shape(CylinderGeometry, 0.08, 0.12, 1.1, 6), kit.mat('#8a9a4a'));
     trunk.position.y = 0.55;
     group.add(trunk);
     for (let i = 0; i < 6; i += 1) {
       // Each leaf leans out and droops, as a banana leaf's weight pulls it.
       const leaf = new Group();
       const blade = kit.mesh(
-        new BoxGeometry(0.26, 0.02, 0.85),
+        kit.shape(BoxGeometry, 0.26, 0.02, 0.85),
         kit.mat(i % 2 ? '#4f9a30' : '#62ad3a'),
       );
       blade.position.z = 0.42;
@@ -412,11 +446,11 @@ function tree(kit: Kit, prop: Prop): Group {
     }
   } else if (prop.kind === 'pine') {
     // A betel-nut palm: tall, thin, a tuft at the top.
-    const trunk = kit.mesh(new CylinderGeometry(0.05, 0.08, 2.4, 6), kit.mat('#8b7355'));
+    const trunk = kit.mesh(kit.shape(CylinderGeometry, 0.05, 0.08, 2.4, 6), kit.mat('#8b7355'));
     trunk.position.y = 1.2;
     group.add(trunk);
     for (let i = 0; i < 7; i += 1) {
-      const frond = kit.mesh(new BoxGeometry(0.12, 0.02, 0.75), kit.mat('#4f8a31'));
+      const frond = kit.mesh(kit.shape(BoxGeometry, 0.12, 0.02, 0.75), kit.mat('#4f8a31'));
       const angle = (i / 7) * Math.PI * 2;
       frond.position.set(Math.sin(angle) * 0.3, 2.35, Math.cos(angle) * 0.3);
       frond.rotation.set(0.7, angle, 0);
@@ -425,7 +459,7 @@ function tree(kit: Kit, prop: Prop): Group {
   } else {
     const flame = prop.kind === 'krishnachura';
     const trunk = kit.mesh(
-      new CylinderGeometry(0.09, 0.14, flame ? 0.9 : 0.8, 6),
+      kit.shape(CylinderGeometry, 0.09, 0.14, flame ? 0.9 : 0.8, 6),
       kit.mat('#6e4b2e'),
     );
     trunk.position.y = flame ? 0.45 : 0.4;
@@ -437,7 +471,7 @@ function tree(kit: Kit, prop: Prop): Group {
     for (let i = 0; i < blobs; i += 1) {
       const size = flame ? 0.42 : 0.48 - i * 0.06;
       const blob = kit.mesh(
-        new IcosahedronGeometry(size, 0),
+        kit.shape(IcosahedronGeometry, size, 0),
         kit.mat(palette[i % palette.length] ?? '#4f8f32'),
       );
       const angle = (i / blobs) * Math.PI * 2 + r * 3;
@@ -452,7 +486,7 @@ function tree(kit: Kit, prop: Prop): Group {
     }
     if (prop.kind === 'fruit-tree') {
       for (let i = 0; i < 6; i += 1) {
-        const fruit = kit.mesh(new SphereGeometry(0.06, 6, 4), kit.mat('#f0a32e'), false);
+        const fruit = kit.mesh(kit.shape(SphereGeometry, 0.06, 6, 4), kit.mat('#f0a32e'), false);
         const angle = (i / 6) * Math.PI * 2;
         fruit.position.set(Math.sin(angle) * 0.42, 0.95 + (i % 2) * 0.25, Math.cos(angle) * 0.42);
         group.add(fruit);
@@ -472,14 +506,14 @@ function swayingGrass(kit: Kit, prop: Prop, sway: Object3D[]): Group {
     const stalk = new Group();
     const h = (kash ? 0.75 : 0.55) + hash(prop.x, prop.y, i) * 0.3;
     const blade = kit.mesh(
-      new ConeGeometry(0.03, h, 4),
+      kit.shape(ConeGeometry, 0.03, h, 4),
       kit.mat(kash ? '#9fb36a' : '#5e8f3a'),
       false,
     );
     blade.position.y = h / 2;
     stalk.add(blade);
     if (kash) {
-      const plume = kit.mesh(new SphereGeometry(0.07, 5, 4), kit.mat('#f6f3ea'), false);
+      const plume = kit.mesh(kit.shape(SphereGeometry, 0.07, 5, 4), kit.mat('#f6f3ea'), false);
       plume.scale.set(0.7, 1.9, 0.7);
       plume.position.y = h + 0.08;
       stalk.add(plume);
@@ -496,22 +530,22 @@ function swayingGrass(kit: Kit, prop: Prop, sway: Object3D[]): Group {
 
 function hut(kit: Kit): Group {
   const group = new Group();
-  const walls = kit.mesh(new BoxGeometry(1.7, 1.05, 2.2), kit.mat('#c9955e'));
+  const walls = kit.mesh(kit.shape(BoxGeometry, 1.7, 1.05, 2.2), kit.mat('#c9955e'));
   walls.position.y = 0.52;
   group.add(walls);
-  const plinth = kit.mesh(new BoxGeometry(1.9, 0.12, 2.4), kit.mat('#a87a4a'));
+  const plinth = kit.mesh(kit.shape(BoxGeometry, 1.9, 0.12, 2.4), kit.mat('#a87a4a'));
   plinth.position.y = 0.06;
   group.add(plinth);
   // A thatched roof: a long ridge with deep eaves.
-  const roof = kit.mesh(new ConeGeometry(1.55, 1.0, 4, 1), kit.mat('#c9a050'));
+  const roof = kit.mesh(kit.shape(ConeGeometry, 1.55, 1.0, 4, 1), kit.mat('#c9a050'));
   roof.rotation.y = Math.PI / 4;
   roof.scale.set(1, 1, 1.55);
   roof.position.y = 1.5;
   group.add(roof);
-  const door = kit.mesh(new BoxGeometry(0.45, 0.72, 0.06), kit.mat('#5b3a22'), false);
+  const door = kit.mesh(kit.shape(BoxGeometry, 0.45, 0.72, 0.06), kit.mat('#5b3a22'), false);
   door.position.set(0.25, 0.4, 1.11);
   group.add(door);
-  const window_ = kit.mesh(new BoxGeometry(0.3, 0.25, 0.06), kit.mat('#3b2a1a'), false);
+  const window_ = kit.mesh(kit.shape(BoxGeometry, 0.3, 0.25, 0.06), kit.mat('#3b2a1a'), false);
   window_.position.set(-0.45, 0.6, 1.11);
   group.add(window_);
   return group;
@@ -525,11 +559,11 @@ function stall(kit: Kit): Group {
     [-0.85, 0.45],
     [0.85, 0.45],
   ] as const) {
-    const post = kit.mesh(new CylinderGeometry(0.04, 0.04, 1.3, 5), kit.mat('#7a5232'));
+    const post = kit.mesh(kit.shape(CylinderGeometry, 0.04, 0.04, 1.3, 5), kit.mat('#7a5232'));
     post.position.set(x, 0.65, z);
     group.add(post);
   }
-  const counter = kit.mesh(new BoxGeometry(1.8, 0.5, 0.6), kit.mat('#9a6a3e'));
+  const counter = kit.mesh(kit.shape(BoxGeometry, 1.8, 0.5, 0.6), kit.mat('#9a6a3e'));
   counter.position.set(0, 0.25, 0.3);
   group.add(counter);
   // A striped awning, drawn on a canvas: the one texture in the scene.
@@ -553,7 +587,7 @@ function stall(kit: Kit): Group {
   awning.position.set(0, 1.32, 0.05);
   group.add(awning);
   for (const [i, colour] of ['#f2c230', '#8bc34a', '#e8732c', '#f2c230'].entries()) {
-    const heap = kit.mesh(new SphereGeometry(0.16, 6, 4), kit.mat(colour), false);
+    const heap = kit.mesh(kit.shape(SphereGeometry, 0.16, 6, 4), kit.mat(colour), false);
     heap.scale.y = 0.6;
     heap.position.set(-0.6 + i * 0.4, 0.55, 0.3);
     group.add(heap);
@@ -576,13 +610,13 @@ function boat(kit: Kit, roofed: boolean): Group {
   geometry.computeVertexNormals();
   const hull = kit.mesh(geometry, kit.mat('#6e4326'));
   group.add(hull);
-  const inside = kit.mesh(new BoxGeometry(0.42, 0.05, 1.3), kit.mat('#8a5a33'), false);
+  const inside = kit.mesh(kit.shape(BoxGeometry, 0.42, 0.05, 1.3), kit.mat('#8a5a33'), false);
   inside.position.y = 0.1;
   group.add(inside);
   if (roofed) {
     // A chhoi: the curved cane roof over the middle.
     const roof = kit.mesh(
-      new CylinderGeometry(0.34, 0.34, 0.8, 8, 1, true, 0, Math.PI),
+      kit.shape(CylinderGeometry, 0.34, 0.34, 0.8, 8, 1, true, 0, Math.PI),
       kit.mat('#b68e4c'),
     );
     roof.rotation.set(Math.PI / 2, 0, Math.PI / 2);
@@ -616,26 +650,26 @@ function person(kit: Kit, name: string): Person {
   const legs: Object3D[] = [];
   for (const side of [-1, 1]) {
     const leg = new Group();
-    const shape = kit.mesh(new BoxGeometry(0.11, 0.36, 0.12), kit.mat(look.lower));
+    const shape = kit.mesh(kit.shape(BoxGeometry, 0.11, 0.36, 0.12), kit.mat(look.lower));
     shape.position.y = -0.18;
     leg.add(shape);
     leg.position.set(side * 0.08, 0.38, 0);
     legs.push(leg);
     group.add(leg);
   }
-  const body = kit.mesh(new CylinderGeometry(0.15, 0.19, 0.42, 7), kit.mat(look.shirt));
+  const body = kit.mesh(kit.shape(CylinderGeometry, 0.15, 0.19, 0.42, 7), kit.mat(look.shirt));
   body.position.y = 0.58;
   group.add(body);
   if (look.long) {
     // A sari's fall, from the shoulder.
-    const drape = kit.mesh(new CylinderGeometry(0.19, 0.24, 0.42, 7), kit.mat(look.lower));
+    const drape = kit.mesh(kit.shape(CylinderGeometry, 0.19, 0.24, 0.42, 7), kit.mat(look.lower));
     drape.position.y = 0.3;
     group.add(drape);
   }
   const arms: Object3D[] = [];
   for (const side of [-1, 1]) {
     const arm = new Group();
-    const shape = kit.mesh(new BoxGeometry(0.08, 0.34, 0.09), kit.mat(look.skin));
+    const shape = kit.mesh(kit.shape(BoxGeometry, 0.08, 0.34, 0.09), kit.mat(look.skin));
     shape.position.y = -0.17;
     arm.add(shape);
     arm.position.set(side * 0.21, 0.76, 0);
@@ -643,34 +677,34 @@ function person(kit: Kit, name: string): Person {
     arms.push(arm);
     group.add(arm);
   }
-  const head = kit.mesh(new SphereGeometry(0.14, 8, 6), kit.mat(look.skin));
+  const head = kit.mesh(kit.shape(SphereGeometry, 0.14, 8, 6), kit.mat(look.skin));
   head.position.y = 0.95;
   group.add(head);
   const hair = kit.mesh(
-    new SphereGeometry(0.15, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2),
+    kit.shape(SphereGeometry, 0.15, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2),
     kit.mat(look.hair),
   );
   hair.position.y = 0.97;
   hair.rotation.x = -0.25;
   group.add(hair);
   if (look.long) {
-    const braid = kit.mesh(new BoxGeometry(0.07, 0.4, 0.07), kit.mat(look.hair));
+    const braid = kit.mesh(kit.shape(BoxGeometry, 0.07, 0.4, 0.07), kit.mat(look.hair));
     braid.position.set(0, 0.72, -0.15);
     group.add(braid);
   }
   if (look.beard) {
-    const beard = kit.mesh(new BoxGeometry(0.16, 0.12, 0.08), kit.mat(look.beard));
+    const beard = kit.mesh(kit.shape(BoxGeometry, 0.16, 0.12, 0.08), kit.mat(look.beard));
     beard.position.set(0, 0.86, 0.1);
     group.add(beard);
   }
   if (look.hat) {
-    const brim = kit.mesh(new ConeGeometry(0.34, 0.16, 10), kit.mat(look.hat));
+    const brim = kit.mesh(kit.shape(ConeGeometry, 0.34, 0.16, 10), kit.mat(look.hat));
     brim.position.y = 1.12;
     group.add(brim);
   }
   // Eyes, so a face has a front.
   for (const side of [-1, 1]) {
-    const eye = kit.mesh(new BoxGeometry(0.025, 0.03, 0.02), kit.mat('#1a1410'), false);
+    const eye = kit.mesh(kit.shape(BoxGeometry, 0.025, 0.03, 0.02), kit.mat('#1a1410'), false);
     eye.position.set(side * 0.05, 0.97, 0.135);
     group.add(eye);
   }
@@ -932,8 +966,14 @@ class Zone3d implements ZoneGame {
   /**
    * The sky's own light on everything (effects3d.ts). Made after the zone is
    * built rather than with it, so its shaders compile in the background.
+   *
+   * Begun in a task of its own: what it does before its first wait (laying
+   * out the sky and handing its shaders over) would otherwise lengthen the
+   * constructor's, the one stretch the page cannot draw or take a tap.
    */
   private async light(): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (this.destroyed) return;
     try {
       const sky = await skyLight(this.renderer, SUN);
       if (this.destroyed) {
@@ -1143,7 +1183,7 @@ class Zone3d implements ZoneGame {
           break;
         case 'bush': {
           const bush = kit.mesh(
-            new IcosahedronGeometry(0.38, 0),
+            kit.shape(IcosahedronGeometry, 0.38, 0),
             kit.mat(['#4f8a31', '#3f7a2a', '#5a9a3a'][prop.variant] ?? '#4f8a31'),
           );
           bush.scale.set(1.2, 0.75, 1.1);
@@ -1153,7 +1193,7 @@ class Zone3d implements ZoneGame {
         case 'rock':
         case 'river-rock': {
           const rock = kit.mesh(
-            new DodecahedronGeometry(0.3, 0),
+            kit.shape(DodecahedronGeometry, 0.3, 0),
             kit.mat(prop.variant === 0 ? '#9a948a' : '#8a8378'),
           );
           rock.scale.set(1.2, 0.6, 1);
@@ -1170,7 +1210,7 @@ class Zone3d implements ZoneGame {
           // A low clump of leaves with flowers held up on stems.
           const group = new Group();
           const colour = ['#e8452a', '#9a55d0', '#fff4d6'][prop.variant] ?? '#e8452a';
-          const clump = kit.mesh(new IcosahedronGeometry(0.2, 0), kit.mat('#4f9a30'));
+          const clump = kit.mesh(kit.shape(IcosahedronGeometry, 0.2, 0), kit.mat('#4f9a30'));
           clump.scale.set(1.4, 0.5, 1.4);
           clump.position.y = 0.06;
           group.add(clump);
@@ -1178,13 +1218,13 @@ class Zone3d implements ZoneGame {
             const angle = (i / 6) * Math.PI * 2 + hash(prop.x, prop.y) * 3;
             const reach = 0.08 + hash(prop.x, i) * 0.16;
             const stem = kit.mesh(
-              new CylinderGeometry(0.01, 0.01, 0.22, 3),
+              kit.shape(CylinderGeometry, 0.01, 0.01, 0.22, 3),
               kit.mat('#3f7f28'),
               false,
             );
             stem.position.set(Math.sin(angle) * reach, 0.13, Math.cos(angle) * reach);
             const head = kit.mesh(
-              new IcosahedronGeometry(0.055, 0),
+              kit.shape(IcosahedronGeometry, 0.055, 0),
               kit.mat(colour, { rough: 0.7 }),
               false,
             );
@@ -1215,27 +1255,36 @@ class Zone3d implements ZoneGame {
           break;
         }
         case 'sacks': {
-          const sack = kit.mesh(new SphereGeometry(0.22, 7, 5), kit.mat('#e0d2ae'));
+          const sack = kit.mesh(kit.shape(SphereGeometry, 0.22, 7, 5), kit.mat('#e0d2ae'));
           sack.scale.set(1, 1.15, 0.9);
           this.place(sack, prop, 0.22);
           break;
         }
         case 'basket': {
-          const basket = kit.mesh(new CylinderGeometry(0.24, 0.18, 0.22, 8), kit.mat('#b08542'));
+          const basket = kit.mesh(
+            kit.shape(CylinderGeometry, 0.24, 0.18, 0.22, 8),
+            kit.mat('#b08542'),
+          );
           this.place(basket, prop, 0.11);
           break;
         }
         case 'barrel': {
-          const barrel = kit.mesh(new CylinderGeometry(0.2, 0.2, 0.45, 9), kit.mat('#7a5232'));
+          const barrel = kit.mesh(
+            kit.shape(CylinderGeometry, 0.2, 0.2, 0.45, 9),
+            kit.mat('#7a5232'),
+          );
           this.place(barrel, prop, 0.22);
           break;
         }
         case 'lantern': {
           const group = new Group();
-          const post = kit.mesh(new CylinderGeometry(0.035, 0.045, 1.2, 5), kit.mat('#5b3a22'));
+          const post = kit.mesh(
+            kit.shape(CylinderGeometry, 0.035, 0.045, 1.2, 5),
+            kit.mat('#5b3a22'),
+          );
           post.position.y = 0.6;
           const light = kit.mesh(
-            new BoxGeometry(0.16, 0.2, 0.16),
+            kit.shape(BoxGeometry, 0.16, 0.2, 0.16),
             kit.mat('#ffd27a', { emissive: '#ffb347' }),
           );
           light.position.y = 1.25;
@@ -1245,9 +1294,9 @@ class Zone3d implements ZoneGame {
         }
         case 'signpost': {
           const group = new Group();
-          const post = kit.mesh(new CylinderGeometry(0.04, 0.05, 1, 5), kit.mat('#6e4b2e'));
+          const post = kit.mesh(kit.shape(CylinderGeometry, 0.04, 0.05, 1, 5), kit.mat('#6e4b2e'));
           post.position.y = 0.5;
-          const board = kit.mesh(new BoxGeometry(0.6, 0.22, 0.05), kit.mat('#a5784a'));
+          const board = kit.mesh(kit.shape(BoxGeometry, 0.6, 0.22, 0.05), kit.mat('#a5784a'));
           board.position.set(0.12, 0.85, 0);
           group.add(post, board);
           this.place(group, prop, 0, 0);
@@ -1266,7 +1315,7 @@ class Zone3d implements ZoneGame {
         }
         case 'jetty': {
           const plank = kit.mesh(
-            new BoxGeometry(1.0, 0.08, 1.0),
+            kit.shape(BoxGeometry, 1.0, 0.08, 1.0),
             kit.mat(prop.variant ? '#8a5f38' : '#94673d'),
           );
           this.place(plank, prop, JETTY_TOP - 0.04, 0, false);
@@ -1279,11 +1328,11 @@ class Zone3d implements ZoneGame {
         }
         case 'fence': {
           const group = new Group();
-          const post = kit.mesh(new BoxGeometry(0.1, 0.7, 0.1), kit.mat('#7a5232'));
+          const post = kit.mesh(kit.shape(BoxGeometry, 0.1, 0.7, 0.1), kit.mat('#7a5232'));
           post.position.set(-0.45, 0.35, 0);
           group.add(post);
           for (const y of [0.28, 0.55]) {
-            const rail = kit.mesh(new BoxGeometry(1.0, 0.06, 0.06), kit.mat('#8a6040'));
+            const rail = kit.mesh(kit.shape(BoxGeometry, 1.0, 0.06, 0.06), kit.mat('#8a6040'));
             rail.position.y = y;
             group.add(rail);
           }
@@ -1348,12 +1397,12 @@ class Zone3d implements ZoneGame {
     for (const cell of this.description.barriers) {
       const gate = new Group();
       for (const y of [0.25, 0.5, 0.75]) {
-        const bar = kit.mesh(new BoxGeometry(1.0, 0.08, 0.08), kit.mat('#8a5a33'));
+        const bar = kit.mesh(kit.shape(BoxGeometry, 1.0, 0.08, 0.08), kit.mat('#8a5a33'));
         bar.position.y = y;
         gate.add(bar);
       }
       for (const x of [-0.45, 0.45]) {
-        const post = kit.mesh(new BoxGeometry(0.12, 1.0, 0.12), kit.mat('#6e4326'));
+        const post = kit.mesh(kit.shape(BoxGeometry, 0.12, 1.0, 0.12), kit.mat('#6e4326'));
         post.position.set(x, 0.5, 0);
         gate.add(post);
       }
@@ -1429,7 +1478,7 @@ class Zone3d implements ZoneGame {
     for (const [key, at] of wanted) {
       if (this.marks.has(key)) continue;
       const mark = this.kit.mesh(
-        new OctahedronGeometry(0.17, 0),
+        this.kit.shape(OctahedronGeometry, 0.17, 0),
         this.kit.mat('#f5c542', { emissive: '#f0a020', rough: 0.4 }),
         false,
       );
