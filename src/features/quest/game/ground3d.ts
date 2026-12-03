@@ -105,8 +105,26 @@ const GRASS_DRY = new Color('#8fa648');
 
 // ── The surface ──────────────────────────────────────────────────────────────
 
+/**
+ * The ground as a smooth field over the map's squares.
+ *
+ * It is asked about every vertex of the surface and every tuft of grass, tens
+ * of thousands of times while the zone is built, and that build holds the
+ * page still: on an iPhone it took half a second. So nothing here makes an
+ * object per call. The four squares around the last point asked about are
+ * kept in fields (`at`), and the sums are taken over them in the same order
+ * as before, so the ground comes out the same to the last bit.
+ */
 class Field {
-  constructor(private readonly scene: ZoneScene) {}
+  private readonly scene: ZoneScene;
+  // The four squares around the point `at` was last called for, in the order
+  // (x0, z0), (x0 + 1, z0), (x0, z0 + 1), (x0 + 1, z0 + 1).
+  private readonly kinds: GroundKind[] = ['grass', 'grass', 'grass', 'grass'];
+  private readonly weights = new Float64Array(4);
+
+  constructor(scene: ZoneScene) {
+    this.scene = scene;
+  }
 
   kind(x: number, y: number): GroundKind {
     const { width, height, ground } = this.scene;
@@ -115,60 +133,95 @@ class Field {
     return ground[cy * width + cx] ?? 'grass';
   }
 
-  /** The four squares around a point, with how much each counts there. */
-  around(x: number, z: number): { kind: GroundKind; weight: number }[] {
+  /** Find the four squares around a point, and how much each counts there. */
+  private at(x: number, z: number): void {
     const u = x - 0.5;
     const v = z - 0.5;
     const x0 = Math.floor(u);
     const z0 = Math.floor(v);
     const fx = smooth(Math.min(1, Math.max(0, u - x0)));
     const fz = smooth(Math.min(1, Math.max(0, v - z0)));
-    return [
-      { kind: this.kind(x0, z0), weight: (1 - fx) * (1 - fz) },
-      { kind: this.kind(x0 + 1, z0), weight: fx * (1 - fz) },
-      { kind: this.kind(x0, z0 + 1), weight: (1 - fx) * fz },
-      { kind: this.kind(x0 + 1, z0 + 1), weight: fx * fz },
-    ];
+    const { kinds, weights } = this;
+    kinds[0] = this.kind(x0, z0);
+    kinds[1] = this.kind(x0 + 1, z0);
+    kinds[2] = this.kind(x0, z0 + 1);
+    kinds[3] = this.kind(x0 + 1, z0 + 1);
+    weights[0] = (1 - fx) * (1 - fz);
+    weights[1] = fx * (1 - fz);
+    weights[2] = (1 - fx) * fz;
+    weights[3] = fx * fz;
   }
 
-  pathWeight(x: number, z: number): number {
-    return this.around(x, z).reduce((sum, c) => sum + (PATHS.has(c.kind) ? c.weight : 0), 0);
+  /** How much of the squares found last are path. */
+  private paths(): number {
+    let sum = 0;
+    for (let i = 0; i < 4; i += 1) sum += PATHS.has(this.kinds[i]!) ? this.weights[i]! : 0;
+    return sum;
   }
 
-  heightAt(x: number, z: number): number {
-    const blended = this.around(x, z).reduce((sum, c) => sum + HEIGHT[c.kind] * c.weight, 0);
+  /** The height at a point whose squares `at` has just found. */
+  private heightHere(x: number, z: number): number {
+    let blended = 0;
+    for (let i = 0; i < 4; i += 1) blended += HEIGHT[this.kinds[i]!] * this.weights[i]!;
     // Land rolls a little; paths are worn flat; the river bed is left alone.
     const land = Math.min(1, Math.max(0, (blended + 0.25) / 0.25));
-    const flat = 1 - Math.min(1, this.pathWeight(x, z) * 1.6);
+    const flat = 1 - Math.min(1, this.paths() * 1.6);
     return blended + (fbm(x * 0.32, z * 0.32, 7) - 0.5) * 0.24 * land * flat;
   }
 
-  colourAt(x: number, z: number, out: Color): Color {
-    const cells = this.around(x, z);
+  pathWeight(x: number, z: number): number {
+    this.at(x, z);
+    return this.paths();
+  }
+
+  heightAt(x: number, z: number): number {
+    this.at(x, z);
+    return this.heightHere(x, z);
+  }
+
+  /** The height and colour of one vertex of the surface: `out` takes the colour. */
+  vertex(x: number, z: number, out: Color): number {
+    this.at(x, z);
+    const height = this.heightHere(x, z);
+    const { kinds, weights } = this;
     // Grass: lush and dry patches, so a field is not one flat green.
     const patch = fbm(x * 0.22, z * 0.22, 3);
-    const grass = GRASS_LUSH.clone().lerp(
-      GRASS_DRY,
-      smooth(Math.min(1, Math.max(0, patch * 1.6 - 0.45))),
-    );
-    grass.lerp(COLOUR.grass, 0.35);
+    const dry = smooth(Math.min(1, Math.max(0, patch * 1.6 - 0.45)));
+    let gr = GRASS_LUSH.r + (GRASS_DRY.r - GRASS_LUSH.r) * dry;
+    let gg = GRASS_LUSH.g + (GRASS_DRY.g - GRASS_LUSH.g) * dry;
+    let gb = GRASS_LUSH.b + (GRASS_DRY.b - GRASS_LUSH.b) * dry;
+    gr += (COLOUR.grass.r - gr) * 0.35;
+    gg += (COLOUR.grass.g - gg) * 0.35;
+    gb += (COLOUR.grass.b - gb) * 0.35;
     out.setRGB(0, 0, 0);
-    for (const c of cells) {
-      const base = c.kind === 'grass' ? grass : COLOUR[c.kind];
-      out.r += base.r * c.weight;
-      out.g += base.g * c.weight;
-      out.b += base.b * c.weight;
+    // The path counting most here, if any: on a tie, the first of the four.
+    let path = -1;
+    for (let i = 0; i < 4; i += 1) {
+      const kind = kinds[i]!;
+      const weight = weights[i]!;
+      if (kind === 'grass') {
+        out.r += gr * weight;
+        out.g += gg * weight;
+        out.b += gb * weight;
+      } else {
+        const base = COLOUR[kind];
+        out.r += base.r * weight;
+        out.g += base.g * weight;
+        out.b += base.b * weight;
+      }
+      if (PATHS.has(kind) && (path < 0 || weight > weights[path]!)) path = i;
     }
     // A path keeps a clean edge: past halfway it is the path's own colour.
-    const path = cells.filter((c) => PATHS.has(c.kind)).sort((a, b) => b.weight - a.weight)[0];
-    if (path) {
-      const weight = cells.filter((c) => c.kind === path.kind).reduce((s, c) => s + c.weight, 0);
+    if (path >= 0) {
+      const kind = kinds[path]!;
+      let weight = 0;
+      for (let i = 0; i < 4; i += 1) if (kinds[i] === kind) weight += weights[i]!;
       const edge = smooth(Math.min(1, Math.max(0, (weight - 0.32) / 0.22)));
-      out.lerp(COLOUR[path.kind], edge);
+      out.lerp(COLOUR[kind], edge);
     }
     // Fine grain, so close up the ground is not plastic.
-    const grain = 0.94 + noise(x * 3.7, z * 3.7, 11) * 0.12;
-    return out.multiplyScalar(grain);
+    out.multiplyScalar(0.94 + noise(x * 3.7, z * 3.7, 11) * 0.12);
+    return height;
   }
 }
 
@@ -192,12 +245,12 @@ function buildSurface(field: Field, scene: ZoneScene, quality: Quality): Mesh {
   const position = geometry.attributes['position'] as BufferAttribute;
   const colours = new Float32Array(position.count * 3);
   const colour = new Color();
+  const xyz = position.array as Float32Array;
   for (let i = 0; i < position.count; i += 1) {
-    const x = position.getX(i);
-    const z = position.getZ(i);
-    position.setY(i, field.heightAt(x, z));
-    field.colourAt(x, z, colour);
-    colours.set([colour.r, colour.g, colour.b], i * 3);
+    xyz[i * 3 + 1] = field.vertex(xyz[i * 3]!, xyz[i * 3 + 2]!, colour);
+    colours[i * 3] = colour.r;
+    colours[i * 3 + 1] = colour.g;
+    colours[i * 3 + 2] = colour.b;
   }
   geometry.setAttribute('color', new BufferAttribute(colours, 3));
   geometry.computeVertexNormals();
