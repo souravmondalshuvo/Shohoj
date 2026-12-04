@@ -1056,6 +1056,8 @@ Visit **[souravmondalshuvo.github.io/Shohoj](https://souravmondalshuvo.github.io
 
 **Run locally:**
 
+Needs Node.js **24.12 or later** (`package.json` `engines`; `.nvmrc` pins 24, so `nvm use` picks it up).
+
 ```bash
 git clone https://github.com/souravmondalshuvo/Shohoj.git
 cd Shohoj
