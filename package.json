@@ -61,7 +61,7 @@
     "test:backfill": "firebase emulators:exec --only firestore --project shohoj-test \"node tests/backfillCampus.test.js\""
   },
   "engines": {
-    "node": ">=24"
+    "node": ">=24.12.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",
