@@ -7,17 +7,19 @@
 // assessment and a reminder, subscribe a calendar and rotate it, get
 // reminded, finish and drop things. It runs once on Firestore (over a
 // stateful REST fake) and once on D1 (over real SQLite running the real
-// migrations), and every response must be the same: status, headers that
-// matter, and body, with only what is random or clock-made (ids, tokens,
-// timestamps of now) put in canonical form. The D1 run must not touch
-// Firestore at all.
+// migrations), and every response must be the same: status, every header,
+// and the body's exact text, with only what is random (ids, feed tokens,
+// request ids) put in canonical form. The clock is frozen, so nothing made
+// from it differs; it stands where Today, Overdue and Upcoming each have work
+// in them. Every email the cron sends must be the same too, recipient and
+// all. The D1 run must not touch Firestore at all.
 //
 // This is the acceptance line "/api/v1 responses are byte-for-byte
 // unchanged" for the paths the store sits under; the existing suites assert
 // Firestore's own document paths and stay as they are.
 
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { mock } from 'node:test';
 
 import { exportJWK, exportPKCS8, generateKeyPair, SignJWT } from 'jose';
 
@@ -41,6 +43,11 @@ const CLAIMS = {
   firebase: { sign_in_provider: 'google.com' },
 };
 const TZ = 'Asia/Dhaka';
+// The frozen clock: 10:00 on 28 February in Dhaka. One task is overdue, one
+// is due tonight, and two fall in the next week.
+const NOW = '2027-02-28T04:00:00.000Z';
+const OVERDUE = '2027-02-27T10:00:00.000Z';
+const TONIGHT = '2027-02-28T15:00:00.000Z';
 const DUE = '2027-03-01T17:00:00.000Z';
 const LATER_DUE = '2027-03-03T12:00:00.000Z';
 const DAY_MINUTES = 24 * 60;
@@ -83,8 +90,7 @@ function network() {
       return Response.json({ access_token: 'sa-token', expires_in: 3600 });
     }
     if (url.hostname === 'api.resend.com') {
-      const { to, subject } = JSON.parse(init.body);
-      emails.push({ to, subject });
+      emails.push(JSON.parse(init.body));
       return Response.json({ id: `email_${emails.length}` });
     }
     if (url.hostname !== 'firestore.googleapis.com') throw new Error(`unexpected fetch: ${method} ${url}`);
@@ -151,16 +157,21 @@ function call(method, path, token, body) {
   });
 }
 
+/** A response as it went out: status, every header, and the body's exact text. */
 async function answer(res) {
-  const type = res.headers.get('Content-Type') ?? '';
-  const body = type.includes('json') ? await res.json() : await res.text();
-  return { status: res.status, type: type.split(';')[0], body };
+  return { status: res.status, headers: [...res.headers], body: await res.text() };
+}
+
+/** The body, parsed, for the script to read ids and URLs from. */
+function json(reply) {
+  return JSON.parse(reply.body);
 }
 
 /** The calendar feed's token, from the URL the API hands back. */
 function feedPath(feed) {
-  const url = feed?.body?.feed?.url ?? feed?.body?.url;
-  assert.ok(typeof url === 'string', `no feed url in ${JSON.stringify(feed.body)}`);
+  const body = json(feed);
+  const url = body?.feed?.url ?? body?.url;
+  assert.ok(typeof url === 'string', `no feed url in ${feed.body}`);
   return new URL(url).pathname;
 }
 
@@ -178,19 +189,21 @@ async function term(env, token, net) {
   await run('me', 'GET', '/api/v1/me');
   await run('me again', 'GET', '/api/v1/me');
   const semester = await run('add semester', 'POST', '/api/v1/semesters', { sessionId: 20263, status: 'ACTIVE' });
-  const semesterId = semester.body.semester.id;
+  const semesterId = json(semester).semester.id;
   await run('semesters', 'GET', '/api/v1/semesters');
   await run('semester', 'GET', `/api/v1/semesters/${semesterId}`);
   await run('add semester twice', 'POST', '/api/v1/semesters', { sessionId: 20263, status: 'ACTIVE' });
   const course = await run('enrol', 'POST', '/api/v1/enrollments', { semesterId, courseCode: 'CSE220' });
-  const enrollmentId = course.body.enrollment.id;
+  const enrollmentId = json(course).enrollment.id;
   await run('enrol in nothing', 'POST', '/api/v1/enrollments', { semesterId: 'sem_bracu_19991', courseCode: 'CSE220' });
   await run('courses', 'GET', `/api/v1/enrollments?semesterId=${semesterId}`);
 
   const first = await run('add task', 'POST', '/api/v1/tasks', { title: 'CSE220 Assignment 2', type: 'ASSIGNMENT', enrollmentId, dueAt: DUE });
-  const taskId = first.body.task.id;
+  const taskId = json(first).task.id;
   const second = await run('add loose task', 'POST', '/api/v1/tasks', { title: 'Read chapter 4', type: 'ASSIGNMENT', dueAt: LATER_DUE });
-  const looseId = second.body.task.id;
+  const looseId = json(second).task.id;
+  await run('add overdue task', 'POST', '/api/v1/tasks', { title: 'Lab report 3', type: 'ASSIGNMENT', enrollmentId, dueAt: OVERDUE });
+  await run('add task due tonight', 'POST', '/api/v1/tasks', { title: 'Quiz 2 prep', type: 'ASSIGNMENT', dueAt: TONIGHT });
   await run('add bad task', 'POST', '/api/v1/tasks', { title: '', type: 'ASSIGNMENT' });
   await run('tasks', 'GET', '/api/v1/tasks');
   await run('course tasks', 'GET', `/api/v1/tasks?enrollmentId=${enrollmentId}`);
@@ -226,7 +239,7 @@ async function term(env, token, net) {
   // hour-before one on the other task is not due yet.
   const nowMs = Date.parse(DUE) - DAY_MINUTES * 60_000 + 60_000;
   out['cron'] = { status: 0, type: 'cron', body: await runReminderCron(env, nowMs) };
-  out['emails'] = { status: 0, type: 'emails', body: net.emails.map((e) => e.subject) };
+  out['emails'] = { status: 0, type: 'emails', body: net.emails };
   await run('reminders after', 'GET', `/api/v1/tasks/${taskId}/reminders`);
   out['cron again'] = { status: 0, type: 'cron', body: await runReminderCron(env, nowMs) };
 
@@ -242,13 +255,12 @@ async function term(env, token, net) {
 }
 
 /**
- * Random and clock-made values in canonical form: each id or token becomes
- * the n-th one seen, and a timestamp within a day of now becomes `<now>`. A
- * calendar's DTSTAMP is the time it was served.
+ * Random values in canonical form: each id, feed token or request id
+ * becomes the n-th one seen. Nothing else is touched; the clock is frozen, so timestamps match as
+ * they are.
  */
 function canonical(answers) {
   const seen = new Map();
-  const near = (iso) => Math.abs(Date.parse(iso) - Date.now()) < 86_400_000;
   const text = JSON.stringify(answers)
     .replace(/\b[a-z]{3}_[0-9a-f]{32}\b/g, (id) => {
       if (!seen.has(id)) seen.set(id, `<id${seen.size}>`);
@@ -258,12 +270,16 @@ function canonical(answers) {
       if (!seen.has(t)) seen.set(t, `<token${seen.size}>`);
       return `/feeds/tasks/${seen.get(t)}.ics`;
     })
-    .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, (iso) => (near(iso) ? '<now>' : iso))
-    .replace(/DTSTAMP:\d{8}T\d{6}Z/g, 'DTSTAMP:<now>');
+    // Each response's x-request-id, from crypto.randomUUID.
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, (uuid) => {
+      if (!seen.has(uuid)) seen.set(uuid, `<uuid${seen.size}>`);
+      return seen.get(uuid);
+    });
   return JSON.parse(text);
 }
 
 test("a student's term answers the same on D1 as on Firestore, and D1 never calls Firestore", async () => {
+  mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) });
   const { token, jwk, serviceAccount } = await credentials();
   __setTestJwksForTests({ keys: [jwk] });
   const realFetch = globalThis.fetch;
@@ -281,12 +297,17 @@ test("a student's term answers the same on D1 as on Firestore, and D1 never call
 
     // The script did what it says on Firestore, so the comparison means something.
     assert.equal(onFirestore['add task'].status, 201);
+    const today = json(onFirestore['today']);
+    assert.equal(today.overdue.length, 1);
+    assert.equal(today.dueToday.length, 1);
+    assert.equal(json(onFirestore['upcoming']).items.length, 2);
     assert.equal(onFirestore['calendar'].status, 200);
     assert.match(onFirestore['calendar'].body, /BEGIN:VCALENDAR/);
     assert.equal(onFirestore['old calendar'].status, 404);
     assert.equal(onFirestore['cron'].body.emailed, 1);
     assert.equal(onFirestore['cron again'].body.emailed, 0);
     assert.equal(onFirestoreNet.emails.length, 1);
+    assert.deepEqual(onFirestoreNet.emails[0].to, [CLAIMS.email]);
 
     const a = canonical(onFirestore);
     const b = canonical(onD1);
@@ -298,5 +319,6 @@ test("a student's term answers the same on D1 as on Firestore, and D1 never call
   } finally {
     globalThis.fetch = realFetch;
     __setTestJwksForTests(null);
+    mock.timers.reset();
   }
 });
