@@ -2641,7 +2641,13 @@ export async function runReminderCron(env, nowMs = Date.now()) {
 
     const courseCode = await reminderCourseCode(repo, task);
     const { subject, html } = buildReminderEmail(task, reminder, courseCode);
-    const sent = await resendSeatAlert(env, email, subject, html);
+    const sent = await resendSeatAlert(
+      env,
+      email,
+      subject,
+      html,
+      await reminderIdempotencyKey(env, ownerUid, reminder),
+    );
 
     // The whole point: only a confirmed send advances the record.
     if (sent) {
@@ -2660,6 +2666,26 @@ export async function runReminderCron(env, nowMs = Date.now()) {
   }
 
   return { configured: true, due, emailed, failed, dropped };
+}
+
+/**
+ * Resend's Idempotency-Key for one send of one reminder.
+ *
+ * The status write comes after the send, so a reminder can be sent and still
+ * read PENDING: when two runs overlap, or when `putReminder` fails after
+ * Resend accepted the email. The key makes the second send a no-op at Resend.
+ * Resend keeps a key for 24 hours; `isStale` drops a reminder two hours after
+ * it falls due, so every retry of a send lands inside that window.
+ *
+ * `updatedAt` is in the key because it marks the pending version: a retry
+ * reads the same record, but a rescheduled or re-added reminder is a new
+ * request from the student and must not be swallowed as a duplicate.
+ */
+async function reminderIdempotencyKey(env, ownerUid, reminder) {
+  const digest = await sha256Hex(
+    `${env.FIREBASE_PROJECT_ID}/${ownerUid}/${reminder.id}/${reminder.updatedAt ?? ''}`,
+  );
+  return `task-reminder/${digest}`;
 }
 
 /** The address to reach a student on: their verified sign-in email. */
