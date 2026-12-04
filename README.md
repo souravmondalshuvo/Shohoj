@@ -263,6 +263,10 @@ A 3D model of the campus that renders room free/busy status straight from the cl
 
 - **BRACU's real building** — the model is BRACU's own building, loaded without its furniture, in neutral lighting. **Open any level**: the model is cut away above it, so you see that floor's own walls with the levels below still in place, and the camera glides to it
 - **NSU has its own map** at [`/campus/?campus=nsu`](https://souravmondalshuvo.github.io/Shohoj/campus/?campus=nsu) — a reconstruction, not a survey: footprints follow OpenStreetMap and facades were rebuilt from photographs, with the three basement levels (B1–B3). A room code says which building and floor a room is on, so occupancy lands on the right floor; where on that floor is not published
+- **BRACU's Residential Campus at Savar** has a map of its own at [`/campus/?campus=bracu-rs`](https://souravmondalshuvo.github.io/Shohoj/campus/?campus=bracu-rs), linked from the Merul Badda map. It is built from public sources — OpenStreetMap's wall and footprints, the RS handbook's names, roofs read from a satellite image — and says for each building how much of it is known. It shows buildings, not room status
+- **The neighbourhood round each city campus** — NSU's and BRACU's Merul Badda maps stand in their streets: the outlines of the buildings round them, and the roads, water and green land within about 500 m, come from OpenStreetMap. A neighbour is as tall as OpenStreetMap's storey count where it has one, and otherwise a likely height for its plot. On a software WebGL renderer the city is left out and only the campus is drawn
+- **An Evening switch** on NSU's and BRACU's Merul Badda maps — the sky turns to dusk, windows, shops and signboards light up, street lamps come on over the road and vehicles show their lamps. Evening is the reader's choice, not the clock's, and the switch only appears where the 3D view is drawn
+- **Street life, marked as illustrative** — all three maps have people on the footpaths and plazas, traffic on the roads and rickshaws waiting at the gate. Each page's accuracy notes say which parts are measured and which are illustrative: the people, traffic and rickshaws, the neighbours' finishes, shops and signboards, the evening's lights, and the city or countryside past the mapped area show how a place looks, not where anyone or anything really is
 - **Live room status in three dimensions** — rooms light by occupancy, so "where is there a free room right now" is a glance rather than a scan
 - **Linked from Lost & Found** — a room code on a post opens the Campus Map on that room
 - **Presentation-only 3D** — the Three.js canvas is an enhancement over the accessible underlying room data, never the only way to read it
@@ -600,7 +604,7 @@ Shohoj is built to feel like a real product, not a student project.
 | Shipping frontend | HTML, CSS, vanilla JavaScript (bundled by `build3.py`) | The production app people use today (`shohoj.html`)    |
 | Beta frontend | TypeScript, React 19, React Router, Vite            | The typed rewrite under `src/`, deployed to `/app/` (not yet the default root) |
 | Standalone pages | Vite multi-page build (`vite.pages.config.js`)     | `/campus/`, `/bus/`, `/lost-found/` — shipped on the public site ahead of the cutover |
-| 3D          | [Three.js](https://threejs.org/)                      | The Campus Map's building models — BRACU's and NSU's (presentation layer only) |
+| 3D          | [Three.js](https://threejs.org/)                      | The Campus Map's scenes — BRACU's Merul Badda tower, its Residential Campus at Savar, and NSU, with the city round the two Dhaka campuses (presentation layer only) |
 | Validation  | [Zod](https://zod.dev/)                               | Runtime schema validation for imported/restored data   |
 | Auth & Sync | Firebase Auth + Firestore (Spark plan)                | Google Sign-In, cloud data sync, real-time updates     |
 | PDF Import  | [pdf.js](https://mozilla.github.io/pdf.js/)           | Reading BRACU transcript PDFs                           |
@@ -993,7 +997,7 @@ Shohoj/
 ├── firestore.rules               Firestore security rules
 ├── firestore.indexes.json        Required Firestore composite indexes
 ├── firebase.json                 Firestore emulator config
-├── tests/                        125 Node test-runner unit suites (see the CI badge for pass status). Representative:
+├── tests/                        197 Node test-runner unit suites (see the CI badge for pass status). Representative:
 │   ├── calculator.test.js        GPA engine, retake/repeat policies, grade detection
 │   ├── parser.test.js            department detection, semester parsing, blob parser
 │   ├── planner.test.js           prereq resolution, plan validation
@@ -1009,10 +1013,10 @@ Shohoj/
 │   ├── backfillCampus.test.js    campus backfill — the cases where a mistake is expensive
 │   ├── typedCoreParity.test.js   src/ typed core parity vs the legacy js/ logic
 │   └── firestore.rules.test.js   86 emulator-driven security rules checks
-├── e2e/                          Playwright E2E for the legacy bundled app (25 specs)
-├── e2e-shell/                    Playwright E2E for the React Router shell routes (53 specs)
+├── e2e/                          Playwright E2E for the legacy bundled app (38 specs)
+├── e2e-shell/                    Playwright E2E for the React Router shell routes (68 specs)
 ├── e2e-vite/                     Playwright E2E for the Vite island build (3 specs)
-├── e2e-pages/                    Playwright E2E for the built standalone pages (3 specs)
+├── e2e-pages/                    Playwright E2E for the built standalone pages (8 specs)
 ├── e2e-visual/                   Visual parity: legacy baseline vs shell (2 specs)
 ├── docs/
 │   └── architecture/             Migration roadmap, current state, target architecture, risk register, test matrix, ADRs
@@ -1051,6 +1055,8 @@ Shohoj/
 Visit **[souravmondalshuvo.github.io/Shohoj](https://souravmondalshuvo.github.io/Shohoj)** — no installation needed.
 
 **Run locally:**
+
+Needs Node.js **24.12 or later** (`package.json` `engines`). `.nvmrc` names only the major version, so `nvm use` can pick an older 24.x you already have; check `node -v`, and `nvm install 24` if it is below 24.12.
 
 ```bash
 git clone https://github.com/souravmondalshuvo/Shohoj.git
