@@ -1332,8 +1332,11 @@ async function makeServiceAccountJson() {
     };
   }
 
-  /** Resend: a repeated Idempotency-Key answers from cache and delivers nothing. */
-  function idempotentResend() {
+  /**
+   * Resend: a repeated Idempotency-Key answers from cache and delivers nothing.
+   * `beforeReply(n)` runs when the n-th request arrives, before it is answered.
+   */
+  function idempotentResend({ beforeReply = async () => {} } = {}) {
     const requests = [];
     const delivered = new Map();
     const handler = async (input, init = {}) => {
@@ -1342,6 +1345,7 @@ async function makeServiceAccountJson() {
       if (url === 'https://api.resend.com/emails') {
         const key = init.headers['Idempotency-Key'];
         requests.push(key);
+        await beforeReply(requests.length);
         if (!key || !delivered.has(key)) delivered.set(key ?? `no-key-${requests.length}`, JSON.parse(init.body));
         return json({ id: `email_${delivered.size}` });
       }
@@ -1386,17 +1390,62 @@ async function makeServiceAccountJson() {
     assertEq(reminderStatus(db), 'SENT');
   });
 
-  await test('reminder cron: overlapping runs share one key', async () => {
+  await test('reminder cron: overlapping runs both send, under one key', async () => {
     const db = createFakeD1();
     seedDueReminder(db);
-    const resend = idempotentResend();
+    // Hold the first send until the second run reaches Resend too. Neither run
+    // can mark the reminder SENT before its own send returns, so the second
+    // run is guaranteed to read it PENDING and send: a real overlap, every time.
+    let secondArrived;
+    const both = new Promise((resolve) => { secondArrived = resolve; });
+    const resend = idempotentResend({
+      beforeReply: async (n) => {
+        if (n === 2) secondArrived();
+        if (n === 1) {
+          let timer;
+          const timeout = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('second run never sent')), 2000);
+          });
+          await Promise.race([both, timeout]).finally(() => clearTimeout(timer));
+        }
+      },
+    });
+    let results;
     await withMockedFetch(resend.handler, async () => {
       const env = cronEnv({ ACADEMIC_STORE: 'd1', ACADEMIC_DB: db });
-      await Promise.all([runReminderCron(env, REMINDER_NOW), runReminderCron(env, REMINDER_NOW)]);
+      results = await Promise.all([runReminderCron(env, REMINDER_NOW), runReminderCron(env, REMINDER_NOW)]);
     });
-    assert(resend.requests.length >= 1);
-    assertEq(new Set(resend.requests).size, 1, 'every send of the reminder uses one key');
-    assertEq(resend.delivered.size, 1);
+    assertEq(resend.requests.length, 2, 'both runs reached Resend');
+    assertEq(resend.requests[1], resend.requests[0], 'with the same key');
+    assertEq(resend.delivered.size, 1, 'so the student gets one email');
+    assertEq(reminderStatus(db), 'SENT');
+    const emailed = results.reduce((sum, r) => sum + r.emailed, 0);
+    const superseded = results.reduce((sum, r) => sum + r.superseded, 0);
+    assertEq(emailed + superseded, 2, 'each send is accounted for once');
+    assert(emailed >= 1, 'the send is counted');
+  });
+
+  await test('reminder cron: a reschedule during the send is kept, not overwritten as SENT', async () => {
+    const db = createFakeD1();
+    seedDueReminder(db);
+    const moved = '2027-03-02T10:00:00.000Z';
+    const resend = idempotentResend({
+      beforeReply: async () => {
+        // The student moves the deadline while the email is in flight.
+        db.raw.prepare(
+          `UPDATE reminders SET scheduled_for = ?, updated_at = '2027-03-01T10:00:30.000Z' WHERE id = 'rem_r'`,
+        ).run(moved);
+      },
+    });
+    let r;
+    await withMockedFetch(resend.handler, async () => {
+      r = await runReminderCron(cronEnv({ ACADEMIC_STORE: 'd1', ACADEMIC_DB: db }), REMINDER_NOW);
+    });
+    assertEq(r.emailed, 0);
+    assertEq(r.superseded, 1);
+    const row = db.raw.prepare(`SELECT status, scheduled_for FROM reminders WHERE id = 'rem_r'`).get();
+    assertEq(row.status, 'PENDING', 'the new version still waits for its own time');
+    assertEq(row.scheduled_for, moved);
   });
 
   await test('reminder cron: a re-armed reminder is a new send, not a duplicate', async () => {
