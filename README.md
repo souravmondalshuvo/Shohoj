@@ -263,6 +263,7 @@ A 3D model of the campus that renders room free/busy status straight from the cl
 
 - **BRACU's real building** — the model is BRACU's own building, loaded without its furniture, in neutral lighting. **Open any level**: the model is cut away above it, so you see that floor's own walls with the levels below still in place, and the camera glides to it
 - **NSU has its own map** at [`/campus/?campus=nsu`](https://souravmondalshuvo.github.io/Shohoj/campus/?campus=nsu) — a reconstruction, not a survey: footprints follow OpenStreetMap and facades were rebuilt from photographs, with the three basement levels (B1–B3). A room code says which building and floor a room is on, so occupancy lands on the right floor; where on that floor is not published
+- **BRACU's Residential Campus at Savar** has a map of its own at [`/campus/?campus=bracu-rs`](https://souravmondalshuvo.github.io/Shohoj/campus/?campus=bracu-rs), linked from the Merul Badda map. It is built from public sources — OpenStreetMap's wall and footprints, the RS handbook's names, roofs read from a satellite image — and says for each building how much of it is known. It shows buildings, not room status
 - **Live room status in three dimensions** — rooms light by occupancy, so "where is there a free room right now" is a glance rather than a scan
 - **Linked from Lost & Found** — a room code on a post opens the Campus Map on that room
 - **Presentation-only 3D** — the Three.js canvas is an enhancement over the accessible underlying room data, never the only way to read it
