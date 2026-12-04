@@ -1,0 +1,1 @@
+import{f as e,m as t,p as n}from"./index.esm-CToFXERO.js";t(`firebase`,`13.4.0`,`app`);export{e as getApps,n as initializeApp};
