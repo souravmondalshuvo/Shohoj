@@ -604,7 +604,7 @@ Shohoj is built to feel like a real product, not a student project.
 | Shipping frontend | HTML, CSS, vanilla JavaScript (bundled by `build3.py`) | The production app people use today (`shohoj.html`)    |
 | Beta frontend | TypeScript, React 19, React Router, Vite            | The typed rewrite under `src/`, deployed to `/app/` (not yet the default root) |
 | Standalone pages | Vite multi-page build (`vite.pages.config.js`)     | `/campus/`, `/bus/`, `/lost-found/` — shipped on the public site ahead of the cutover |
-| 3D          | [Three.js](https://threejs.org/)                      | The Campus Map's building models — BRACU's and NSU's (presentation layer only) |
+| 3D          | [Three.js](https://threejs.org/)                      | The Campus Map's scenes — BRACU's Merul Badda tower, its Residential Campus at Savar, and NSU, with the city round the two Dhaka campuses (presentation layer only) |
 | Validation  | [Zod](https://zod.dev/)                               | Runtime schema validation for imported/restored data   |
 | Auth & Sync | Firebase Auth + Firestore (Spark plan)                | Google Sign-In, cloud data sync, real-time updates     |
 | PDF Import  | [pdf.js](https://mozilla.github.io/pdf.js/)           | Reading BRACU transcript PDFs                           |
