@@ -9,6 +9,7 @@
  */
 
 import { withAtomicLedger } from './helpers/atomicLedger.js';
+import { createFakeD1 } from './helpers/fakeD1.js';
 import { exportJWK, exportPKCS8, generateKeyPair, SignJWT } from 'jose';
 import worker, {
   __resetSeatIndexCacheForTests,
@@ -1275,6 +1276,190 @@ async function makeServiceAccountJson() {
       assertEq(r.emailed, 0);
       assertEq(r.failed, 0);
     });
+  });
+
+  // ── Reminder delivery is idempotent at Resend (#1036) ───────────────────
+  // The cron marks a reminder SENT only after Resend accepts it, so a reminder
+  // can be sent and still read PENDING. These run the real cron over the D1
+  // store, with a Resend that honours Idempotency-Key the way the real one does.
+
+  const REMINDER_DUE = '2027-03-01T10:00:00.000Z';
+  const REMINDER_NOW = Date.parse(REMINDER_DUE) + 60_000;
+
+  function seedDueReminder(db, { updatedAt = '2027-02-20T00:00:00.000Z' } = {}) {
+    const at = '2027-02-20T00:00:00.000Z';
+    db.raw.prepare(
+      `INSERT INTO users (firebase_uid, id, schema_version, email, created_at, updated_at)
+       VALUES ('uid-r', 'usr_r', 1, 'student@g.bracu.ac.bd', ?, ?)`,
+    ).run(at, at);
+    db.raw.prepare(
+      `INSERT INTO tasks (owner_uid, id, schema_version, user_id, title, type, status, priority,
+                          due_at, source, created_at, updated_at)
+       VALUES ('uid-r', 'tsk_r', 1, 'usr_r', 'Lab report', 'ASSIGNMENT', 'TODO', 'MEDIUM',
+               '2027-03-01T11:00:00.000Z', 'MANUAL', ?, ?)`,
+    ).run(at, at);
+    db.raw.prepare(
+      `INSERT INTO reminders (owner_uid, id, schema_version, user_id, task_id, offset_minutes,
+                              channel, scheduled_for, status, created_at, updated_at)
+       VALUES ('uid-r', 'rem_r', 1, 'usr_r', 'tsk_r', 60, 'EMAIL', ?, 'PENDING', ?, ?)`,
+    ).run(REMINDER_DUE, at, updatedAt);
+  }
+
+  function reminderStatus(db) {
+    return db.raw.prepare(`SELECT status FROM reminders WHERE id = 'rem_r'`).get().status;
+  }
+
+  /** The D1 binding, with the first `count` reminder writes failing. */
+  function failingReminderWrites(db, count) {
+    let left = count;
+    return {
+      ...db,
+      prepare(sql) {
+        const statement = db.prepare(sql);
+        if (!sql.includes('INSERT INTO reminders')) return statement;
+        return {
+          bind: (...values) => ({
+            run: async () => {
+              if (left > 0) {
+                left -= 1;
+                throw new Error('D1_ERROR: write failed');
+              }
+              return statement.bind(...values).run();
+            },
+          }),
+        };
+      },
+    };
+  }
+
+  /**
+   * Resend: a repeated Idempotency-Key answers from cache and delivers nothing.
+   * `beforeReply(n)` runs when the n-th request arrives, before it is answered.
+   */
+  function idempotentResend({ beforeReply = async () => {} } = {}) {
+    const requests = [];
+    const delivered = new Map();
+    const handler = async (input, init = {}) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === 'https://oauth2.googleapis.com/token') return json({ access_token: 'sa-token', expires_in: 3600 });
+      if (url === 'https://api.resend.com/emails') {
+        const key = init.headers['Idempotency-Key'];
+        requests.push(key);
+        await beforeReply(requests.length);
+        if (!key || !delivered.has(key)) delivered.set(key ?? `no-key-${requests.length}`, JSON.parse(init.body));
+        return json({ id: `email_${delivered.size}` });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    };
+    return { handler, requests, delivered };
+  }
+
+  await test('reminder cron: each send carries a task-reminder Idempotency-Key', async () => {
+    const db = createFakeD1();
+    seedDueReminder(db);
+    const resend = idempotentResend();
+    await withMockedFetch(resend.handler, async () => {
+      const r = await runReminderCron(cronEnv({ ACADEMIC_STORE: 'd1', ACADEMIC_DB: db }), REMINDER_NOW);
+      assertEq(r.emailed, 1);
+    });
+    assertEq(resend.requests.length, 1);
+    assert(/^task-reminder\/[0-9a-f]{64}$/.test(resend.requests[0]), `key: ${resend.requests[0]}`);
+    assertEq(reminderStatus(db), 'SENT');
+  });
+
+  await test('reminder cron: a failed status write after the send retries under the same key', async () => {
+    const db = createFakeD1();
+    seedDueReminder(db);
+    const resend = idempotentResend();
+    await withMockedFetch(resend.handler, async () => {
+      let threw = false;
+      try {
+        await runReminderCron(cronEnv({ ACADEMIC_STORE: 'd1', ACADEMIC_DB: failingReminderWrites(db, 1) }), REMINDER_NOW);
+      } catch {
+        threw = true;
+      }
+      assert(threw, 'the failed SENT write surfaces');
+      assertEq(reminderStatus(db), 'PENDING', 'sent, but still reads as due');
+
+      const r = await runReminderCron(cronEnv({ ACADEMIC_STORE: 'd1', ACADEMIC_DB: db }), REMINDER_NOW + 60_000);
+      assertEq(r.emailed, 1);
+    });
+    assertEq(resend.requests.length, 2, 'the retry does reach Resend');
+    assertEq(resend.requests[1], resend.requests[0], 'with the key of the first send');
+    assertEq(resend.delivered.size, 1, 'so the student gets one email');
+    assertEq(reminderStatus(db), 'SENT');
+  });
+
+  await test('reminder cron: overlapping runs both send, under one key', async () => {
+    const db = createFakeD1();
+    seedDueReminder(db);
+    // Hold the first send until the second run reaches Resend too. Neither run
+    // can mark the reminder SENT before its own send returns, so the second
+    // run is guaranteed to read it PENDING and send: a real overlap, every time.
+    let secondArrived;
+    const both = new Promise((resolve) => { secondArrived = resolve; });
+    const resend = idempotentResend({
+      beforeReply: async (n) => {
+        if (n === 2) secondArrived();
+        if (n === 1) {
+          let timer;
+          const timeout = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('second run never sent')), 2000);
+          });
+          await Promise.race([both, timeout]).finally(() => clearTimeout(timer));
+        }
+      },
+    });
+    let results;
+    await withMockedFetch(resend.handler, async () => {
+      const env = cronEnv({ ACADEMIC_STORE: 'd1', ACADEMIC_DB: db });
+      results = await Promise.all([runReminderCron(env, REMINDER_NOW), runReminderCron(env, REMINDER_NOW)]);
+    });
+    assertEq(resend.requests.length, 2, 'both runs reached Resend');
+    assertEq(resend.requests[1], resend.requests[0], 'with the same key');
+    assertEq(resend.delivered.size, 1, 'so the student gets one email');
+    assertEq(reminderStatus(db), 'SENT');
+    const emailed = results.reduce((sum, r) => sum + r.emailed, 0);
+    const superseded = results.reduce((sum, r) => sum + r.superseded, 0);
+    assertEq(emailed + superseded, 2, 'each send is accounted for once');
+    assert(emailed >= 1, 'the send is counted');
+  });
+
+  await test('reminder cron: a reschedule during the send is kept, not overwritten as SENT', async () => {
+    const db = createFakeD1();
+    seedDueReminder(db);
+    const moved = '2027-03-02T10:00:00.000Z';
+    const resend = idempotentResend({
+      beforeReply: async () => {
+        // The student moves the deadline while the email is in flight.
+        db.raw.prepare(
+          `UPDATE reminders SET scheduled_for = ?, updated_at = '2027-03-01T10:00:30.000Z' WHERE id = 'rem_r'`,
+        ).run(moved);
+      },
+    });
+    let r;
+    await withMockedFetch(resend.handler, async () => {
+      r = await runReminderCron(cronEnv({ ACADEMIC_STORE: 'd1', ACADEMIC_DB: db }), REMINDER_NOW);
+    });
+    assertEq(r.emailed, 0);
+    assertEq(r.superseded, 1);
+    const row = db.raw.prepare(`SELECT status, scheduled_for FROM reminders WHERE id = 'rem_r'`).get();
+    assertEq(row.status, 'PENDING', 'the new version still waits for its own time');
+    assertEq(row.scheduled_for, moved);
+  });
+
+  await test('reminder cron: a re-armed reminder is a new send, not a duplicate', async () => {
+    const keys = [];
+    for (const updatedAt of ['2027-02-20T00:00:00.000Z', '2027-03-01T09:30:00.000Z']) {
+      const db = createFakeD1();
+      seedDueReminder(db, { updatedAt });
+      const resend = idempotentResend();
+      await withMockedFetch(resend.handler, () =>
+        runReminderCron(cronEnv({ ACADEMIC_STORE: 'd1', ACADEMIC_DB: db }), REMINDER_NOW),
+      );
+      keys.push(resend.requests[0]);
+    }
+    assert(keys[0] !== keys[1], 'rescheduling or re-adding bumps updatedAt, and with it the key');
   });
 
   // ── Lost & found claim delivery (#371) ─────────────────────────────────

@@ -2613,6 +2613,7 @@ export async function runReminderCron(env, nowMs = Date.now()) {
   let emailed = 0;
   let failed = 0;
   let dropped = 0;
+  let superseded = 0;
 
   for (const { ownerUid, reminder } of pending) {
     const repo = store.repoFor(ownerUid);
@@ -2641,10 +2642,27 @@ export async function runReminderCron(env, nowMs = Date.now()) {
 
     const courseCode = await reminderCourseCode(repo, task);
     const { subject, html } = buildReminderEmail(task, reminder, courseCode);
-    const sent = await resendSeatAlert(env, email, subject, html);
+    const sent = await resendSeatAlert(
+      env,
+      email,
+      subject,
+      html,
+      await reminderIdempotencyKey(env, ownerUid, reminder),
+    );
 
     // The whole point: only a confirmed send advances the record.
     if (sent) {
+      // Mark SENT only the version that was sent. If the student rescheduled,
+      // re-added or deleted the reminder while the email was in flight, writing
+      // this snapshot back would erase their change; if an overlapping run
+      // already marked it SENT, this send was Resend replaying the first one.
+      // The store has no conditional write, so a write that races this read
+      // can still be overwritten: this narrows that window to one round trip.
+      const current = await repo.getReminder(reminder.id);
+      if (!sameReminderVersion(current, reminder)) {
+        superseded += 1;
+        continue;
+      }
       await repo.putReminder({
         ...reminder,
         status: 'SENT',
@@ -2659,7 +2677,46 @@ export async function runReminderCron(env, nowMs = Date.now()) {
     }
   }
 
-  return { configured: true, due, emailed, failed, dropped };
+  return { configured: true, due, emailed, failed, dropped, superseded };
+}
+
+/** True while the stored reminder is still the PENDING version the cron read. */
+function sameReminderVersion(current, read) {
+  return (
+    current !== null &&
+    current !== undefined &&
+    current.status === 'PENDING' &&
+    current.updatedAt === read.updatedAt &&
+    current.scheduledFor === read.scheduledFor
+  );
+}
+
+/**
+ * Resend's Idempotency-Key for one send of one reminder.
+ *
+ * The status write comes after the send, so a reminder can be sent and still
+ * read PENDING: when two runs overlap, or when `putReminder` fails after
+ * Resend accepted the email. The key makes the second send a no-op at Resend.
+ * Resend keeps a key for 24 hours; `isStale` drops a reminder two hours after
+ * it falls due, so every retry of a send lands inside that window.
+ *
+ * `updatedAt` and `scheduledFor` are in the key because together they mark
+ * the pending version: a retry reads the same record, but a rescheduled or
+ * re-added reminder is a new request from the student and must not be
+ * swallowed as a duplicate. `scheduledFor` keeps a reschedule distinct even if
+ * it lands in the same millisecond as the version before it.
+ */
+async function reminderIdempotencyKey(env, ownerUid, reminder) {
+  const digest = await sha256Hex(
+    [
+      env.FIREBASE_PROJECT_ID,
+      ownerUid,
+      reminder.id,
+      reminder.updatedAt ?? '',
+      reminder.scheduledFor ?? '',
+    ].join('/'),
+  );
+  return `task-reminder/${digest}`;
 }
 
 /** The address to reach a student on: their verified sign-in email. */
@@ -2899,7 +2956,7 @@ export default {
           }
           if (r.due > 0 || r.dropped > 0) {
             console.log(
-              `reminder cron: due=${r.due} emailed=${r.emailed} failed=${r.failed} dropped=${r.dropped}`,
+              `reminder cron: due=${r.due} emailed=${r.emailed} failed=${r.failed} dropped=${r.dropped} superseded=${r.superseded}`,
             );
           }
         } catch (e) {
