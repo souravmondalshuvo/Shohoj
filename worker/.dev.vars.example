@@ -1,0 +1,19 @@
+# Local-only Worker variables for `wrangler dev` (#1043).
+#
+#   cp worker/.dev.vars.example worker/.dev.vars
+#
+# `.dev.vars` is gitignored and overrides [vars] in wrangler.toml, but only
+# under `wrangler dev`. A deploy never reads it. That is why the localhost
+# origins live here and not in wrangler.toml: production CORS lists the live
+# site alone.
+#
+# Origins: the live site, the legacy Vite dev server (5173), the shell dev
+# server (5174) and the plain static server (8000). Add yours if you use
+# another port. A missing origin answers `403 Forbidden origin`, which looks
+# like an auth failure and is not one.
+ALLOWED_ORIGINS="https://souravmondalshuvo.github.io,http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:8000,http://127.0.0.1:8000"
+
+# Needed for every Firestore-backed route (/api/v1/*, /reviews, /download) and
+# for the admin session check. Paste the service-account JSON on ONE line.
+# Never commit a filled-in copy.
+# SERVICE_ACCOUNT_JSON='{"type":"service_account", ...}'
