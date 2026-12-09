@@ -52,6 +52,7 @@ export const ADMIN_CAMPUS_KEY = 'shohoj_admin_campus';
 interface AuthContextValue {
   readonly snapshot: AuthSnapshot;
   readonly getIdToken: () => Promise<string | null>;
+  readonly reauthenticate: () => Promise<boolean>;
   readonly adminCampus: UniversityId | null;
   readonly setAdminCampus: (id: UniversityId) => void;
 }
@@ -79,7 +80,13 @@ export function AuthProvider({ children, source = anonymousAuthSource }: AuthPro
   }, []);
   // getIdToken is bound to the source; re-memo only when the source swaps.
   const value = useMemo<AuthContextValue>(
-    () => ({ snapshot, getIdToken: () => source.getIdToken(), adminCampus, setAdminCampus }),
+    () => ({
+      snapshot,
+      getIdToken: () => source.getIdToken(),
+      reauthenticate: () => source.reauthenticate?.() ?? Promise.resolve(false),
+      adminCampus,
+      setAdminCampus,
+    }),
     [snapshot, source, adminCampus, setAdminCampus],
   );
   return <AuthContext value={value}>{children}</AuthContext>;
@@ -101,6 +108,14 @@ export function useAuth(): AuthSnapshot {
 /** The current ID token getter (null when signed out). Throws outside <AuthProvider>. */
 export function useIdToken(): () => Promise<string | null> {
   return useAuthContext().getIdToken;
+}
+
+/**
+ * Re-confirm the signed-in account in a popup without signing out (#1043).
+ * Resolves false when the source has no real sign-in or the user dismissed it.
+ */
+export function useReauthenticate(): () => Promise<boolean> {
+  return useAuthContext().reauthenticate;
 }
 
 /**
