@@ -89,11 +89,13 @@ Then point `PAPERS_WORKER_URL` in `.env.local` at `http://localhost:8787`, re-ru
 `npm run config:local`, and start the shell with `npm run dev:shell`. Two things
 that will otherwise waste an afternoon:
 
-- **Add the shell's origin to `ALLOWED_ORIGINS`** in `worker/wrangler.toml`.
-  `http://localhost:5173` is already listed; the shell dev server runs on
-  **5174**. Without it every authenticated call answers `403 Forbidden origin`,
-  which looks like an auth failure and is not one.
-- **`wrangler dev` needs `SERVICE_ACCOUNT_JSON`** (`.dev.vars`, gitignored) or
+- **Create `worker/.dev.vars`** from `worker/.dev.vars.example`. It holds the
+  localhost `ALLOWED_ORIGINS`, including the shell's **5174**. `wrangler.toml`
+  lists only the production origin (#1043), so without this file every
+  authenticated call answers `403 Forbidden origin`, which looks like an auth
+  failure and is not one. For the same reason, a local page can no longer call
+  the *deployed* Worker. Point `PAPERS_WORKER_URL` at `wrangler dev`.
+- **`wrangler dev` needs `SERVICE_ACCOUNT_JSON`** (same `.dev.vars`) or
   `/api/v1/me` answers `503` — correctly, but confusingly if you were not
   expecting it.
 
