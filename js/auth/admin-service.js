@@ -1,12 +1,6 @@
-// Admin actions that reach the papers Worker need a real sign-in from the
-// last 30 minutes (#1043, worker/adminSession.js). The client re-confirms a
-// little earlier, at 25 minutes, so a click is not refused for a few seconds
-// of difference. It applies the Worker's skew rule too: an auth time more
-// than five minutes in the future counts as stale, so a browser clock running
-// slow still gets the popup instead of a silent refusal. Once a re-sign-in
-// succeeds on this device, the next 25 minutes trust it on this device's own
-// clock. Otherwise a skewed clock would re-prompt on every click, because
-// Google stamps auth_time with its own clock.
+// #1043: recent = within 25 min (the Worker allows 30), not >5 min in the
+// future (Worker skew rule), or re-confirmed on this device in the last 25 min
+// (so a skewed clock doesn't re-prompt). Rationale: worker/adminSession.js.
 export const ADMIN_REAUTH_AFTER_MS = 25 * 60 * 1000;
 export const ADMIN_FUTURE_SKEW_MS = 5 * 60 * 1000;
 
