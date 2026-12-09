@@ -84,6 +84,7 @@ import {
   AdminSessionError,
   IDENTITY_TOOLKIT_SCOPE,
   assertLiveAdminSession,
+  googleCallSignal,
 } from './adminSession.js';
 import { buildExtractionProviders, runExtractionTurn } from './extractionProviders.js';
 import { parseCalendarFeedPath, redactFeedPath } from './calendarFeed.js';
@@ -451,6 +452,10 @@ function mimeMatches(declared, sniffed) {
 const DATASTORE_SCOPE = 'https://www.googleapis.com/auth/datastore';
 const _saTokenCache = new Map(); // scope → { token, expiresAt }
 
+export function __resetServiceAccountTokenCacheForTests() {
+  _saTokenCache.clear();
+}
+
 async function getServiceAccountAccessToken(env, scope = DATASTORE_SCOPE) {
   const now = Math.floor(Date.now() / 1000);
   const cached = _saTokenCache.get(scope);
@@ -482,10 +487,13 @@ async function getServiceAccountAccessToken(env, scope = DATASTORE_SCOPE) {
     grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
     assertion,
   });
+  // Bounded: a token endpoint that never answers must surface as an error
+  // (every caller answers 503) rather than hang the request.
   const res = await fetch(sa.token_uri, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body,
+    signal: googleCallSignal(),
   });
   if (!res.ok) {
     const txt = await res.text().catch(() => '');
@@ -1046,7 +1054,10 @@ async function handleDownload(request, env, origin) {
   const headers = new Headers(corsHeaders(env, origin));
   headers.set('Content-Type', contentType);
   headers.set('Content-Length', String(obj.size));
-  headers.set('Cache-Control', 'private, max-age=300');
+  // A read that used admin power is never cached, not even privately: a
+  // cached copy would let the browser reopen the paper after the session went
+  // stale or was revoked, without the Worker re-running the admin check.
+  headers.set('Cache-Control', needsAdmin ? 'private, no-store' : 'private, max-age=300');
   // Serve the exact declared type and forbid MIME-sniffing. Uploads are
   // magic-byte validated, but this is the response that hands untrusted
   // user content to a browser, so pin the type defensively: without nosniff
