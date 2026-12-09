@@ -2024,11 +2024,8 @@ async function _retypeGenericBlob(blob) {
   return blob;
 }
 
-// The paper's bytes as an object URL, or why not: `{ url }` on success, else
-// `{ url: null, status, code, error }`. A refusal keeps the Worker's `code`
-// (`reauth_required`, `account_revoked`, `admin_check_unavailable`, #1043) and
-// its prose `error`, so an admin preview can ask for a fresh sign-in or say
-// what went wrong instead of a generic failure.
+// `{ url }`, or `{ url: null, status, code, error }` keeping the Worker's
+// refusal (#1043) so admin previews can say why.
 window._shohoj_paperDownload = async function(paperId) {
   if (!currentUser || !paperId) return { url: null };
   const base = getPapersWorkerUrl();
@@ -2045,7 +2042,7 @@ window._shohoj_paperDownload = async function(paperId) {
     if (!res.ok) {
       console.warn('[Shohoj] paperDownloadUrl: worker returned', res.status);
       let body = null;
-      try { body = await res.json(); } catch { /* not JSON: no reason to keep */ }
+      try { body = await res.json(); } catch { /* not JSON */ }
       return {
         url: null,
         status: res.status,
@@ -2063,7 +2060,6 @@ window._shohoj_paperDownload = async function(paperId) {
   }
 };
 
-// URL-or-null, for callers that only need to know whether it worked.
 window._shohoj_paperDownloadUrl = async function(paperId) {
   return (await window._shohoj_paperDownload(paperId)).url;
 };
@@ -2128,17 +2124,9 @@ function _isAdminUser() {
 
 installAdminAccessHooks({ isAdminUser: _isAdminUser });
 
-// The Worker refuses admin actions unless the admin signed in within the last
-// 30 minutes (#1043, worker/adminSession.js, `code: "reauth_required"`). Token
-// refreshes do not count, because auth_time only moves on a real sign-in.
-// Admin previews and deletes call this first. When the sign-in is not recent
-// by adminSignInIsRecent (admin-service.js: 25 minutes, plus the Worker's
-// future-skew rule), it asks Google to confirm the account in a popup.
-// `{ force: true }` skips that check. Callers pass it after the Worker itself
-// answered `reauth_required`. That is a REauthentication: the session and this
-// device's data stay as they are. Sign-out would wipe the device (#627).
-// Resolves true when the sign-in is recent, false when the admin dismissed
-// the popup or it failed.
+// #1043: re-confirm an admin whose sign-in isn't recent (adminSignInIsRecent)
+// with a popup; `force` skips the check after a Worker `reauth_required`.
+// Reauthenticates, never signs out (that wipes the device, #627).
 let _adminReauth = { uid: null, at: null };
 
 window._shohoj_ensureRecentAdminSignIn = async function({ force = false } = {}) {
