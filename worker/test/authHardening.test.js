@@ -320,7 +320,7 @@ const LOOPBACK = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:\d+)?
 test('production ALLOWED_ORIGINS lists no loopback origin', () => {
   assert.ok(PROD_ORIGINS, 'ALLOWED_ORIGINS found in wrangler.toml [vars]');
   const origins = PROD_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean);
-  assert.ok(origins.includes(LIVE_SITE));
+  assert.deepEqual(origins, [LIVE_SITE], "production lists the live site and nothing else");
   for (const o of origins) assert.doesNotMatch(o, LOOPBACK, `${o} must live in .dev.vars, not wrangler.toml`);
 });
 
