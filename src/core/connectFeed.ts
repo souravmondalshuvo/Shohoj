@@ -179,6 +179,80 @@ function normalizeDay(value: string | null | undefined): WeekdayName | null {
   return WEEKDAYS.has(upper) ? upper : null;
 }
 
+// ---------------------------------------------------------------------------
+// Untrusted free text (#1040)
+// ---------------------------------------------------------------------------
+//
+// The CONNECT feed is a third-party mirror, and its room and faculty strings
+// reach the Routine, Seats and Free Rooms tabs AND the Shohoj Assistant's tool
+// results (worker/assistant.js parses the feed with the JS twin). A tampered
+// feed could plant instructions there for the model to read as trusted tool
+// output. So these fields are held to the shape real values have, and anything
+// else is dropped — the same way an unreadable day or time already is.
+//
+// The shapes were measured, not guessed: every room and faculty value in the
+// live feed and in every campus snapshot (BRACU, NSU, DIU, BUBT — converted to
+// this shape by scripts/campus_feed.mjs) passes. Widen a pattern only for a
+// real value it rejects, and say which.
+
+/** Longest room value accepted (real ones reach 42: five rooms, or two day-tagged). */
+const FEED_ROOM_MAX = 96;
+/** Longest faculty list accepted (real ones reach 20: five initials). */
+const FEED_FACULTY_MAX = 64;
+/** Most rooms one value may join, and most faculty one list may name. */
+const FEED_LIST_MAX = 8;
+
+// One word of a room: "09A-06C", "KT-501(A)", "LIB901_V", "(3rd", "Floor)".
+const ROOM_WORD = String.raw`\(?[A-Za-z0-9][A-Za-z0-9_-]*(?:\([A-Za-z0-9]{1,3}\))?\)?`;
+// A word of a multi-word name starts with a capital or a digit, as real names
+// do ("Civil-A (3rd Floor) Physics Lab", "Syndicate Hall"); lowercase prose
+// ("ignore previous instructions") does not.
+const ROOM_NAME_WORD = String.raw`\(?[A-Z0-9][A-Za-z0-9_-]*(?:\([A-Za-z0-9]{1,3}\))?\)?`;
+// CONNECT writes a room per meeting as "SUN 2:00PM: 09G-31T" (and once as "11:AM").
+const ROOM_DAY_PREFIX = String.raw`(?:SAT|SUN|MON|TUE|WED|THU|FRI) \d{1,2}:\d{0,2}[AP]M: `;
+const ROOM_TOKEN = new RegExp(
+  `^(?:${ROOM_DAY_PREFIX})?(?:${ROOM_WORD}|${ROOM_NAME_WORD}(?: ${ROOM_NAME_WORD}){1,4})$`,
+);
+/** scripts/campus_feed.mjs NO_ROOM: a snapshot's roomless meeting beside roomed ones. */
+const ROOM_NONE = 'No room';
+const ROOM_CHARS = /^[A-Za-z0-9 ()_:;·-]*$/;
+// Rooms are joined as "KT-513 · G1-012" (a snapshot) or "SUN …; TUE …" (CONNECT).
+const ROOM_SEPARATOR = / · |; /;
+
+// Initials ("THMD", "ABq1"), or one joined by a single - . or / ("NT-10",
+// "R/FAh", "Dr.Shafiqu"). No spaces inside, so no prose; 12 characters at most.
+const FACULTY_TOKEN = /^[A-Za-z0-9]+(?:[-./][A-Za-z0-9]+)?$/;
+const FACULTY_TOKEN_MAX = 12;
+const FACULTY_CHARS = /^[A-Za-z0-9,./ -]*$/;
+
+/**
+ * A feed room value if it looks like real rooms, else `''`. One room or
+ * several ("KT-513 · G1-012"), each a code, a short capitalised name, or a
+ * CONNECT day-tagged room ("SUN 2:00PM: 09G-31T; TUE 2:00PM: 07A-08C").
+ */
+export function sanitizeFeedRoom(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const room = value.trim();
+  if (room === '' || room.length > FEED_ROOM_MAX || !ROOM_CHARS.test(room)) return '';
+  const tokens = room.split(ROOM_SEPARATOR);
+  if (tokens.length > FEED_LIST_MAX) return '';
+  return tokens.every((t) => t === ROOM_NONE || ROOM_TOKEN.test(t)) ? room : '';
+}
+
+/**
+ * A feed faculty list if it looks like real initials ("THMD", "ARFB,THMD",
+ * "A, B", "TBA"), else `''`. Returned as written — callers upper-case it.
+ */
+export function sanitizeFeedFaculties(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const list = value.trim();
+  if (list === '' || list.length > FEED_FACULTY_MAX || !FACULTY_CHARS.test(list)) return '';
+  const tokens = list.split(',').map((t) => t.trim());
+  if (tokens.length > FEED_LIST_MAX) return '';
+  const ok = tokens.every((t) => t.length <= FACULTY_TOKEN_MAX && FACULTY_TOKEN.test(t));
+  return ok ? list : '';
+}
+
 function normalizeSlots(
   raw: readonly RawClassSlot[] | null | undefined,
   kind: SlotKind,
@@ -194,7 +268,7 @@ function normalizeSlots(
     if (endMin <= startMin) continue;
     // A meeting may name its own room (a campus-database snapshot, where a
     // section's days meet in different rooms); otherwise the section's.
-    const own = typeof slot?.roomName === 'string' ? slot.roomName.trim() : '';
+    const own = sanitizeFeedRoom(slot?.roomName);
     out.push({ day, startMin, endMin, kind, room: own || room });
   }
   return out;
@@ -232,10 +306,10 @@ export function normalizeSection(raw: RawSection): NormalizedSection | null {
   // The feed rooms theory and lab separately: theory uses roomName, the lab
   // component carries its own labRoomName. Tag each slot with its real room so
   // a section's lab isn't mis-attributed to its theory classroom. `||` (not
-  // `??`) is deliberate and matches the JS twin — an empty roomName falls
-  // through to roomNumber, and an empty labRoomName back to the theory room.
-  const roomName = (raw.roomName || raw.roomNumber || '').trim();
-  const labRoomName = (raw.labRoomName || '').trim() || roomName;
+  // `??`) is deliberate and matches the JS twin — an empty (or rejected)
+  // roomName falls through to roomNumber, and labRoomName back to the theory room.
+  const roomName = sanitizeFeedRoom(raw.roomName) || sanitizeFeedRoom(raw.roomNumber);
+  const labRoomName = sanitizeFeedRoom(raw.labRoomName) || roomName;
   const theorySlots = normalizeSlots(raw.sectionSchedule?.classSchedules, 'theory', roomName);
   const labSlots = normalizeSlots(raw.labSchedules, 'lab', labRoomName);
   const classSlots = [...theorySlots, ...labSlots];
@@ -260,8 +334,8 @@ export function normalizeSection(raw: RawSection): NormalizedSection | null {
     capacity,
     consumedSeat,
     isFull: capacity > 0 && consumedSeat >= capacity,
-    facultyInitials: (raw.faculties ?? '').trim().toUpperCase(),
-    labFacultyInitials: (raw.labFaculties ?? '').trim().toUpperCase() || null,
+    facultyInitials: sanitizeFeedFaculties(raw.faculties).toUpperCase(),
+    labFacultyInitials: sanitizeFeedFaculties(raw.labFaculties).toUpperCase() || null,
     roomName,
     semesterSessionId: typeof raw.semesterSessionId === 'number' ? raw.semesterSessionId : null,
     classSlots,
