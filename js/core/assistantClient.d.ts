@@ -12,6 +12,12 @@
 export interface AssistantMessage {
   readonly role: 'user' | 'assistant';
   readonly content: string;
+  /**
+   * On an assistant turn: the Worker's signature for this reply (#1042).
+   * Opaque — keep it beside the reply and send it back unchanged. A turn
+   * without a valid one is dropped by the Worker before the model sees it.
+   */
+  readonly signature?: string;
 }
 
 export type AssistantErrorCode =
@@ -31,7 +37,13 @@ export interface AssistantQuota {
 }
 
 export type AssistantTurnResult =
-  | { readonly ok: true; readonly reply: string; readonly quota: AssistantQuota | null }
+  | {
+      readonly ok: true;
+      readonly reply: string;
+      /** Store on the assistant turn as `signature`; null when the Worker has no key. */
+      readonly signature: string | null;
+      readonly quota: AssistantQuota | null;
+    }
   | {
       readonly ok: false;
       readonly code: AssistantErrorCode;
