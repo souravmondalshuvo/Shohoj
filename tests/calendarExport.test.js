@@ -181,16 +181,22 @@ test('mid and final exams become one-off VEVENTs (no RRULE)', () => {
 
 console.log('\nescaping:');
 test('commas/semicolons in text are escaped per RFC 5545', () => {
+    // The feed parser drops a room shaped like this one (#1040), so it is set
+    // after parsing: the export must escape whatever text a section carries.
+    const room = 'Room 3, Block C';
     const tricky = parseFeed([
         sec({
             sectionId: 5, courseCode: 'ENG101', courseName: 'X', sectionName: '01',
-            roomName: 'Room 3, Block C',
             sectionSchedule: {
                 classSchedules: [{ day: 'TUESDAY', startTime: '08:00', endTime: '09:20' }],
                 classStartDate: '2026-06-09', classEndDate: '2026-09-08',
             },
         }),
-    ]).sections;
+    ]).sections.map((s) => ({
+        ...s,
+        roomName: room,
+        classSlots: s.classSlots.map((slot) => ({ ...slot, room })),
+    }));
     const ics = buildRoutineICS(tricky, { now: NOW });
     assert(ics.includes('LOCATION:Room 3\\, Block C'), 'comma not escaped:\n' + ics);
 });
