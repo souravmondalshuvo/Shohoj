@@ -382,3 +382,39 @@ for (const transition of ['null event', 'explicit sign-out', 'another account', 
     assert.equal(await reading, null);
   });
 }
+
+test('reauthenticate: re-confirms the signed-in user and refreshes the token (#1043)', async () => {
+  const { source, backend } = await sourceWithBackend();
+  assert.equal(await source.reauthenticate(), false, 'nobody signed in → false, no popup');
+
+  const forced = [];
+  const user = fakeUser({ email: 'admin@example.com', claims: { ...GOOGLE_CLAIMS, admin: true } });
+  const realGetIdToken = user.getIdToken;
+  user.getIdToken = async (force) => {
+    forced.push(force === true);
+    return realGetIdToken(force);
+  };
+  let reauths = 0;
+  backend.reauthenticateWithGooglePopup = async () => {
+    reauths += 1;
+  };
+  backend.fire(user);
+  await settle();
+
+  assert.equal(await source.reauthenticate(), true);
+  assert.equal(reauths, 1);
+  assert.ok(forced.includes(true), 'the token is re-minted so it carries the new auth_time');
+});
+
+test('reauthenticate: a dismissed popup or a backend without it resolves false', async () => {
+  const { source, backend } = await sourceWithBackend();
+  backend.fire(fakeUser({ email: 'admin@example.com', claims: { ...GOOGLE_CLAIMS, admin: true } }));
+  await settle();
+  assert.equal(await source.reauthenticate(), false, 'fake backend has no reauth → false');
+
+  backend.reauthenticateWithGooglePopup = async () => {
+    throw Object.assign(new Error('closed'), { code: 'auth/popup-closed-by-user' });
+  };
+  assert.equal(await source.reauthenticate(), false);
+  assert.equal(source.get().status, 'authenticated', 'dismissing the popup does not sign anyone out');
+});
