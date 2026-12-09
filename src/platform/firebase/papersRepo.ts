@@ -40,6 +40,33 @@ export interface PaperUploadPayload {
 
 export type UploadResult = { ok: true; id: string } | { ok: false; error: string };
 
+/**
+ * A download, or why not. `code` is the Worker's machine-readable refusal for
+ * reads that used admin power (#1043): `reauth_required`, `account_revoked` or
+ * `admin_check_unavailable`. `message` is the Worker's prose for it.
+ */
+export type DownloadResult =
+  | { readonly ok: true; readonly url: string }
+  | { readonly ok: false; readonly code?: string; readonly message?: string };
+
+/** Fallback wording for the Worker's admin refusals (it normally sends its own). */
+export const ADMIN_REFUSAL_MESSAGES: Readonly<Record<string, string>> = {
+  reauth_required:
+    'Sign in again to continue. Admin actions need a sign-in from the last 30 minutes.',
+  account_revoked: 'This account has been disabled or signed out everywhere. Sign in again.',
+  admin_check_unavailable: 'Could not confirm your admin session right now. Try again shortly.',
+};
+
+export const DOWNLOAD_FAILED_MESSAGE = 'Could not fetch the file. Try again shortly.';
+
+/** What to tell the user about a failed download. */
+export function downloadFailureMessage(result: DownloadResult): string {
+  if (result.ok) return '';
+  const fallback = result.code ? ADMIN_REFUSAL_MESSAGES[result.code] : undefined;
+  if (fallback === undefined) return DOWNLOAD_FAILED_MESSAGE;
+  return result.message || fallback;
+}
+
 /** The Firestore surface the repo needs (real SDK or a test fake). */
 export interface PapersBackend {
   listRecent(limit: number): Promise<PaperRecord[]>;
@@ -53,6 +80,11 @@ export interface PapersRepo {
   listByCourse(courseCode: string): Promise<PaperRecord[]>;
   /** Object URL for the paper's bytes, or null when unavailable. */
   downloadUrl(paperId: string): Promise<string | null>;
+  /**
+   * The same, keeping the Worker's refusal reason. Optional only so an older
+   * injected fake with just downloadUrl still works. The real repo has it.
+   */
+  download?(paperId: string): Promise<DownloadResult>;
   upload(payload: PaperUploadPayload): Promise<UploadResult>;
   report(paperId: string, reason: string, uid: string): Promise<void>;
 }
@@ -165,6 +197,38 @@ export function createPapersRepo(options: PapersRepoOptions): PapersRepo {
   let backend: Promise<PapersBackend> | null = null;
   const load = () => (backend ??= loadBackend());
 
+  const download = async (paperId: string): Promise<DownloadResult> => {
+    if (!options.workerUrl) return { ok: false };
+    const token = await options.getIdToken();
+    if (!token) return { ok: false };
+    try {
+      const res = await fetchFn(
+        `${options.workerUrl}/download?paperId=${encodeURIComponent(paperId)}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (!res.ok) {
+        // Keep the Worker's reason: an admin read refused for a stale sign-in
+        // should ask for one, not report a generic failure (#1043).
+        const body = (await res.json().catch(() => null)) as {
+          code?: unknown;
+          error?: unknown;
+        } | null;
+        return {
+          ok: false,
+          ...(typeof body?.code === 'string' ? { code: body.code } : {}),
+          ...(typeof body?.error === 'string' ? { message: body.error } : {}),
+        };
+      }
+      const blob = await retypeGenericBlob(await res.blob());
+      const url = URL.createObjectURL(blob);
+      // Object URLs leak until revoked; five minutes covers any preview.
+      setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
+      return { ok: true, url };
+    } catch {
+      return { ok: false };
+    }
+  };
+
   return {
     async listRecent() {
       return (await load()).listRecent(RECENT_LIMIT);
@@ -172,24 +236,10 @@ export function createPapersRepo(options: PapersRepoOptions): PapersRepo {
     async listByCourse(courseCode) {
       return (await load()).listByCourse(courseCode, COURSE_LIMIT);
     },
+    download,
     async downloadUrl(paperId) {
-      if (!options.workerUrl) return null;
-      const token = await options.getIdToken();
-      if (!token) return null;
-      try {
-        const res = await fetchFn(
-          `${options.workerUrl}/download?paperId=${encodeURIComponent(paperId)}`,
-          { headers: { Authorization: `Bearer ${token}` } },
-        );
-        if (!res.ok) return null;
-        const blob = await retypeGenericBlob(await res.blob());
-        const url = URL.createObjectURL(blob);
-        // Object URLs leak until revoked; five minutes covers any preview.
-        setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
-        return url;
-      } catch {
-        return null;
-      }
+      const result = await download(paperId);
+      return result.ok ? result.url : null;
     },
     async upload(payload) {
       if (!options.workerUrl) {
