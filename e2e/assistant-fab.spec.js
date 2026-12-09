@@ -40,11 +40,13 @@ function signedInStub(worker) {
  *  - assistant: what GET /ready reports for capabilities.assistant
  *  - reply: the string POST /api/assistant answers with
  *  - status: HTTP status for the chat turn (default 200)
+ *  - signature: the reply's signature, as the Worker issues one (#1042)
  *  - stub: init script (omit for the signed-out case)
  */
 async function boot(page, opts = {}) {
   const {
     assistant = true, reply = 'Your CGPA is 3.42.', status = 200, stub = signedInStub, hold = null,
+    signature = null,
   } = opts;
   const turns = [];
   page.on('dialog', d => d.accept());
@@ -72,7 +74,9 @@ async function boot(page, opts = {}) {
       if (hold) await hold;
       return route.fulfill({
         status, contentType: 'application/json', headers: cors,
-        body: JSON.stringify(status === 200 ? { reply } : { error: 'nope' }),
+        body: JSON.stringify(
+          status === 200 ? { reply, ...(signature ? { signature } : {}) } : { error: 'nope' },
+        ),
       });
     }
     return route.abort();
@@ -369,6 +373,33 @@ test('a turn carries the routine picks the Worker cannot look up', async ({ page
   await expect(page.locator('.assistant-bubble--reply')).toHaveCount(1);
 
   expect(turns[0].body.routine).toEqual({ picks: { CSE220: 11 } });
+});
+
+// #1042: the Worker only replays assistant turns it signed. The signature has
+// to survive the device-local history and go back exactly as it came.
+// Twin of the check in e2e-shell/assistant-drawer.spec.js.
+test('a reply\'s signature is kept with it and sent back on the next turn', async ({ page }) => {
+  const signature = 'v1.' + 'S'.repeat(43);
+  const { turns } = await boot(page, { signature });
+  await fab(page).click();
+  await page.locator('.assistant-input').fill('what is my cgpa?');
+  await page.locator('.assistant-send').click();
+  await expect(page.locator('.assistant-bubble--reply')).toHaveText('Your CGPA is 3.42.');
+
+  // Through IndexedDB and back, not just memory.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await fab(page).click();
+  await expect(page.locator('.assistant-bubble--reply')).toHaveText('Your CGPA is 3.42.');
+  await page.locator('.assistant-input').fill('and next semester?');
+  await page.locator('.assistant-send').click();
+  await expect(page.locator('.assistant-bubble--reply')).toHaveCount(2);
+
+  expect(turns).toHaveLength(2);
+  expect(turns[1].body.messages).toEqual([
+    { role: 'user', content: 'what is my cgpa?' },
+    { role: 'assistant', content: 'Your CGPA is 3.42.', signature },
+    { role: 'user', content: 'and next semester?' },
+  ]);
 });
 
 test('the transcript survives closing the drawer and switching tabs', async ({ page }) => {
