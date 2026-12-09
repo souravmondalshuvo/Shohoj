@@ -325,3 +325,25 @@ The service account needs permission to read Firebase Auth users
 that `firebase-adminsdk-*` keys carry). If the lookup fails for any reason, the
 admin action is refused with `503 { code: "admin_check_unavailable" }`. It
 fails **closed** on purpose. Student routes never run this check.
+
+- **Bounded.** The service-account token exchange and `accounts:lookup` each
+  give up after 8 s (`googleCallSignal()` in `adminSession.js`). A timeout is
+  a lookup failure, so the answer is the same fail-closed 503.
+- **Not cached.** A download that used admin power answers
+  `Cache-Control: private, no-store`, so the browser cannot reopen it later
+  without the Worker re-running the check. Student downloads keep
+  `private, max-age=300`.
+- **Demotion is immediate.** `npm run set:admin -- <uid> --revoke` removes the
+  claim **and** revokes the user's refresh tokens. That moves `validSince`
+  forward, so tokens issued before the demotion, which still say
+  `admin: true`, are refused within the 60 s cache.
+- **Clients:** the legacy dashboard, the Papers tab and the shell Papers route
+  turn `reauth_required` into a re-sign-in popup, then retry once. The other
+  two codes are shown as a message.
+
+**Known limitation.** These checks cover Worker routes only. Admin actions
+that write straight to Firestore (approve a paper, delete a review, dismiss a
+report) are authorised by Firestore rules, which see the `admin` claim but not
+`validSince`. A revoked or demoted admin's unexpired ID token (at most an hour
+old) can still make those writes until it expires. Closing that means moving
+those writes behind a Worker route.
