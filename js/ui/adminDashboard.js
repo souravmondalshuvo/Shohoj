@@ -10,7 +10,11 @@
 // Charts via Chart.js loaded from CDN in index.html.
 
 import { escHtml, escAttr, confirmDestructive, REFRESH_ICON_SVG } from '../core/helpers.js';
-import { getPaperDownloadWithReauth, paperDownloadFailureMessage } from '../core/papers.js';
+import {
+  ADMIN_REFUSAL_MESSAGES,
+  getPaperDownloadWithReauth,
+  paperDownloadFailureMessage,
+} from '../core/papers.js';
 import { openPreviewModal } from './previewModal.js';
 
 let _open = false;
@@ -71,18 +75,12 @@ function _adminToast(msg) {
   }
 }
 
-// Admin actions that reach the Worker need a sign-in from the last 30 minutes
-// (#1043). Re-confirm it before the request goes out, while the click still
-// counts as a user gesture for the popup. The Worker's own `reauth_required`
-// answer stays the backstop. A build without the helper (no Firebase) skips
-// the check, and the Worker then decides.
-const ADMIN_REAUTH_MESSAGE =
-  'Sign in again to continue. Admin actions need a sign-in from the last 30 minutes.';
-
+// #1043: confirm a recent sign-in while the click still allows a popup; the
+// Worker's `reauth_required` stays the backstop.
 async function _ensureRecentAdminSignIn() {
   if (typeof window._shohoj_ensureRecentAdminSignIn !== 'function') return true;
   if (await window._shohoj_ensureRecentAdminSignIn()) return true;
-  _adminToast(ADMIN_REAUTH_MESSAGE);
+  _adminToast(ADMIN_REFUSAL_MESSAGES.reauth_required);
   return false;
 }
 
