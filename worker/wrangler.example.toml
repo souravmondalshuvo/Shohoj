@@ -43,4 +43,6 @@ simple = { limit = 30, period = 60 }
 # (see scripts/set_admin_claim.js). No ADMIN_UID or ADMIN_EMAIL is needed.
 [vars]
 FIREBASE_PROJECT_ID = "your-firebase-project-id"
-ALLOWED_ORIGINS = "https://your-username.github.io,http://localhost:8000"
+# Production origins only. Put localhost origins in .dev.vars for `wrangler dev`
+# (see .dev.vars.example), never here: [vars] ship with every deploy.
+ALLOWED_ORIGINS = "https://your-username.github.io"
