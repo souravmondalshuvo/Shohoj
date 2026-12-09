@@ -9,7 +9,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { sniffPreviewMime } from '../src/core/paperPreview.ts';
-import { createPapersRepo } from '../src/platform/firebase/papersRepo.ts';
+import {
+    ADMIN_REFUSAL_MESSAGES,
+    DOWNLOAD_FAILED_MESSAGE,
+    createPapersRepo,
+    downloadFailureMessage,
+} from '../src/platform/firebase/papersRepo.ts';
 
 test('sniffPreviewMime: detects the five preview formats, null otherwise', () => {
     assert.equal(sniffPreviewMime(new Uint8Array([0x25, 0x50, 0x44, 0x46])), 'application/pdf');
@@ -122,4 +127,38 @@ test('report delegates to the backend with reason and uid', async () => {
     });
     await repo.report('p1', 'wrong course', 'u1');
     assert.deepEqual(log, [['p1', 'wrong course', 'u1']]);
+});
+
+test('download: keeps the Worker refusal code and prose for admin reads (#1043)', async () => {
+    const refused = repoWith({
+        fetchFn: async () => ({
+            ok: false,
+            status: 401,
+            json: async () => ({ error: 'Sign in again to continue.', code: 'reauth_required' }),
+        }),
+    });
+    assert.deepEqual(await refused.download('p1'), {
+        ok: false,
+        code: 'reauth_required',
+        message: 'Sign in again to continue.',
+    });
+    assert.equal(await refused.downloadUrl('p1'), null, 'the URL-or-null shape still holds');
+
+    const notJson = repoWith({ fetchFn: async () => ({ ok: false, json: async () => { throw new Error('html'); } }) });
+    assert.deepEqual(await notJson.download('p1'), { ok: false });
+});
+
+test('downloadFailureMessage: admin refusals explain themselves; anything else stays generic', () => {
+    assert.equal(
+        downloadFailureMessage({ ok: false, code: 'account_revoked', message: 'Worker prose' }),
+        'Worker prose',
+    );
+    assert.equal(
+        downloadFailureMessage({ ok: false, code: 'admin_check_unavailable' }),
+        ADMIN_REFUSAL_MESSAGES.admin_check_unavailable,
+    );
+    assert.match(downloadFailureMessage({ ok: false, code: 'reauth_required' }), /sign in again/i);
+    // A code the client does not know is not echoed: it could be anything.
+    assert.equal(downloadFailureMessage({ ok: false, code: 'weird', message: 'x' }), DOWNLOAD_FAILED_MESSAGE);
+    assert.equal(downloadFailureMessage({ ok: false }), DOWNLOAD_FAILED_MESSAGE);
 });
