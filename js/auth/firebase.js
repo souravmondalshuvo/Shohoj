@@ -21,6 +21,7 @@ import {
   provider,
   qLimit,
   query,
+  reauthenticateWithPopup,
   runTransaction,
   serverTimestamp,
   setDoc,
@@ -2109,6 +2110,38 @@ function _isAdminUser() {
 }
 
 installAdminAccessHooks({ isAdminUser: _isAdminUser });
+
+// The Worker refuses admin actions unless the admin signed in within the last
+// 30 minutes (#1043, worker/adminSession.js, `code: "reauth_required"`). Token
+// refreshes do not count, because auth_time only moves on a real sign-in. The
+// dashboard calls this before an admin action. When the sign-in is older than
+// ADMIN_REAUTH_AFTER_MS (five minutes under the Worker's window, for clock
+// skew and a slow click), it asks Google to confirm the account in a popup.
+// That is a REauthentication: the session and this device's data stay as
+// they are. Sign-out would wipe the device (#627). Resolves true when the
+// sign-in is recent, false when the admin dismissed the popup or it failed.
+const ADMIN_REAUTH_AFTER_MS = 25 * 60 * 1000;
+
+window._shohoj_ensureRecentAdminSignIn = async function() {
+  if (!currentUser || !_isAdminUser()) return false;
+  try {
+    const result = await currentUser.getIdTokenResult();
+    const authTime = Date.parse(result?.authTime || '');
+    if (Number.isFinite(authTime) && Date.now() - authTime < ADMIN_REAUTH_AFTER_MS) return true;
+  } catch (_e) {
+    // Fall through to the popup: it re-establishes a fresh token either way.
+  }
+  try {
+    await reauthenticateWithPopup(currentUser, provider);
+    await currentUser.getIdToken(true);
+    return true;
+  } catch (e) {
+    if (e?.code !== 'auth/popup-closed-by-user' && e?.code !== 'auth/cancelled-popup-request') {
+      console.warn('[Shohoj] admin re-sign-in failed:', e?.code || e?.message || e);
+    }
+    return false;
+  }
+};
 
 window._shohoj_fetchUnapprovedPapers = async function() {
   if (!_isAdminUser()) return [];
