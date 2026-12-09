@@ -22,6 +22,8 @@ async function harness(fn, provider = async () => Response.json({ output: [{ typ
     if (url.hostname === 'oauth.example.invalid') return Response.json({ access_token: 'test-oauth', expires_in: 3600 });
     if (url.hostname === 'api.resend.com') { emails.push({ body: JSON.parse(init.body), key: init.headers['Idempotency-Key'] }); return Response.json({ id: 'synthetic-email' }); }
     if (url.hostname === 'api.openai.com') { calls++; return provider(JSON.parse(init.body)); }
+    // Admin-power reads check the account is live (#1043): answer as a live account.
+    if (url.hostname === 'identitytoolkit.googleapis.com') return Response.json({ users: JSON.parse(init.body).localId.map(localId => ({ localId })) });
     return db.fetch(input, init);
   };
   const request = (method, path, body, bearer = token, extraEnv = {}) => worker.fetch(new Request('https://worker.example.invalid' + path, { method, headers: { ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}), 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), { ...env, ...extraEnv });
@@ -64,7 +66,9 @@ test('approved-paper download enforces campus, including legacy documents and ad
     db.seed('papers/paper', { approved: true, uploaderUid: 'student', storagePath: 'papers/CSE110/student/paper.pdf', mimeType: 'application/pdf', ...(university ? { university } : {}) });
     assert.equal((await request('GET', '/download?paperId=paper', undefined, await sign({ user_id: 'nsu', email: 'nsu@northsouth.edu' }))).status, 403);
     assert.equal((await request('GET', '/download?paperId=paper')).status, 200);
-    assert.equal((await request('GET', '/download?paperId=paper', undefined, await sign({ user_id: 'admin', admin: true, email: 'admin@example.invalid' }))).status, 200);
+    // An admin reading another campus's paper uses admin power, so needs a recent sign-in (#1043).
+    assert.equal((await request('GET', '/download?paperId=paper', undefined, await sign({ user_id: 'admin', admin: true, email: 'admin@example.invalid', auth_time: Math.floor(Date.now() / 1000) }))).status, 200);
+    assert.equal((await request('GET', '/download?paperId=paper', undefined, await sign({ user_id: 'admin', admin: true, email: 'admin@example.invalid', auth_time: Math.floor(Date.now() / 1000) - 3600 }))).status, 401);
   }
 }));
 
