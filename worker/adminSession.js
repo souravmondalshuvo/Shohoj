@@ -28,8 +28,8 @@
 // effect within that window. Only answers are cached, never failures.
 //
 // Fail CLOSED. If the lookup cannot be made (no service account, token
-// exchange failed, Identity Toolkit errored), the admin action is refused with
-// 503 `admin_check_unavailable`. These routes delete files and read other
+// exchange failed or timed out, Identity Toolkit errored or timed out), the
+// admin action is refused with 503 `admin_check_unavailable`. These routes delete files and read other
 // students' unapproved uploads. Being briefly unable to moderate is the cheap
 // failure here, and silently skipping the check would not be.
 
@@ -37,8 +37,26 @@ export const ADMIN_MAX_AUTH_AGE_SEC = 30 * 60;
 export const ADMIN_LOOKUP_TTL_MS = 60 * 1000;
 export const IDENTITY_TOOLKIT_SCOPE = 'https://www.googleapis.com/auth/identitytoolkit';
 
-// Tolerated clock skew for an auth_time slightly in the future.
-const FUTURE_SKEW_SEC = 5 * 60;
+// Tolerated clock skew for an auth_time slightly in the future. Beyond it the
+// sign-in counts as stale, the same rule the legacy client applies before it
+// opens the re-sign-in popup (js/auth/firebase.js).
+export const ADMIN_MAX_FUTURE_SKEW_SEC = 5 * 60;
+
+// Upper bound on each outbound Google call on an admin path: the
+// service-account token exchange (worker/index.js) and accounts:lookup here.
+// Without it, a Google endpoint that accepts the connection and never answers
+// leaves the admin waiting on Cloudflare's own limit instead of getting the
+// fail-closed 503. A timeout is a lookup failure like any other.
+let googleCallTimeoutMs = 8000;
+
+/** An AbortSignal that fires after the Google-call timeout. */
+export function googleCallSignal() {
+  return AbortSignal.timeout(googleCallTimeoutMs);
+}
+
+export function __setGoogleCallTimeoutForTests(ms) {
+  googleCallTimeoutMs = ms ?? 8000;
+}
 // Admins are a handful of accounts. The bound only stops a flood of distinct
 // uids from growing the isolate's memory.
 const MAX_CACHE_ENTRIES = 256;
@@ -72,7 +90,7 @@ export function assertRecentSignIn(claims, nowSec = Math.floor(Date.now() / 1000
     throw new AdminSessionError(ADMIN_SESSION_CODES.REAUTH_REQUIRED, REAUTH_MESSAGE, 401);
   }
   const age = nowSec - authTime;
-  if (age > ADMIN_MAX_AUTH_AGE_SEC || age < -FUTURE_SKEW_SEC) {
+  if (age > ADMIN_MAX_AUTH_AGE_SEC || age < -ADMIN_MAX_FUTURE_SKEW_SEC) {
     throw new AdminSessionError(ADMIN_SESSION_CODES.REAUTH_REQUIRED, REAUTH_MESSAGE, 401);
   }
 }
@@ -121,6 +139,7 @@ export async function lookupAccount(projectId, uid, accessToken, fetchFn = fetch
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ localId: [uid] }),
+      signal: googleCallSignal(),
     },
   );
   if (!res.ok) {
