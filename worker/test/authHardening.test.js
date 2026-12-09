@@ -10,13 +10,19 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { decodeJwt, exportJWK, exportPKCS8, generateKeyPair, SignJWT } from 'jose';
-import worker, { __setTestJwksForTests, corsHeaders } from '../index.js';
+import worker, {
+  __resetServiceAccountTokenCacheForTests,
+  __setTestJwksForTests,
+  corsHeaders,
+} from '../index.js';
 import {
   ADMIN_LOOKUP_TTL_MS,
   ADMIN_MAX_AUTH_AGE_SEC,
   AdminSessionError,
   IDENTITY_TOOLKIT_SCOPE,
+  ADMIN_MAX_FUTURE_SKEW_SEC,
   __resetAdminLookupCacheForTests,
+  __setGoogleCallTimeoutForTests,
   assertAccountLive,
   assertLiveAdminSession,
   assertRecentSignIn,
@@ -310,6 +316,95 @@ test('adminSession: the window edges and the cache TTL', async () => {
   assert.equal(calls, 2, 're-checked once the TTL lapses');
   assert.ok(ADMIN_LOOKUP_TTL_MS <= 60_000, 'revocation must bite within a minute');
 });
+
+test('a future auth_time within the skew passes; beyond it counts as stale', () => {
+  const t = 1_800_000_000;
+  assert.doesNotThrow(() => assertRecentSignIn({ auth_time: t + ADMIN_MAX_FUTURE_SKEW_SEC }, t));
+  assert.throws(
+    () => assertRecentSignIn({ auth_time: t + ADMIN_MAX_FUTURE_SKEW_SEC + 1 }, t),
+    (e) => e instanceof AdminSessionError && e.code === 'reauth_required',
+  );
+  // The legacy client applies the same five minutes before it opens the popup.
+  assert.equal(ADMIN_MAX_FUTURE_SKEW_SEC, 5 * 60);
+});
+
+// A Google endpoint that accepts the request and never answers: it settles
+// only when the caller's AbortSignal fires.
+function hangUntilAborted(init) {
+  return new Promise((_resolve, reject) => {
+    const signal = init?.signal;
+    if (!signal) return; // no signal: hang forever, and the test times out
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
+}
+
+async function adminDeleteWith(fetchImpl) {
+  __resetAdminLookupCacheForTests();
+  __resetServiceAccountTokenCacheForTests();
+  __setTestJwksForTests({ keys: [jwk] });
+  __setGoogleCallTimeoutForTests(50);
+  const deleted = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => fetchImpl(new URL(typeof input === 'string' ? input : input.url), init);
+  try {
+    const started = Date.now();
+    const res = await worker.fetch(
+      new Request(`https://worker.example.invalid${FILE}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${await sign(fresh({ ...ADMIN, user_id: `admin-${started}` }))}` },
+      }),
+      { ...BASE_ENV, PAPERS_BUCKET: { delete: async (p) => { deleted.push(p); } } },
+      { waitUntil() {} },
+    );
+    return { res, deleted, elapsed: Date.now() - started };
+  } finally {
+    globalThis.fetch = realFetch;
+    __setGoogleCallTimeoutForTests(null);
+    __setTestJwksForTests(null);
+  }
+}
+
+test('a stalled accounts:lookup times out into the fail-closed 503', async () => {
+  const { res, deleted, elapsed } = await adminDeleteWith((url, init) => {
+    if (url.hostname === 'oauth.example.invalid') return Response.json({ access_token: 'tok', expires_in: 3600 });
+    if (url.hostname === 'identitytoolkit.googleapis.com') return hangUntilAborted(init);
+    throw new Error(`unexpected ${url.hostname}`);
+  });
+  assert.equal(res.status, 503);
+  assert.equal((await res.json()).code, 'admin_check_unavailable');
+  assert.deepEqual(deleted, []);
+  assert.ok(elapsed < 5000, `answered in ${elapsed} ms, not left hanging`);
+});
+
+test('a stalled service-account token exchange times out into the same 503', async () => {
+  const { res, deleted } = await adminDeleteWith((url, init) => {
+    if (url.hostname === 'oauth.example.invalid') return hangUntilAborted(init);
+    throw new Error(`unexpected ${url.hostname}`);
+  });
+  assert.equal(res.status, 503);
+  assert.equal((await res.json()).code, 'admin_check_unavailable');
+  assert.deepEqual(deleted, []);
+});
+
+test('a read that used admin power is never cached; a student read keeps its short private cache', async () =>
+  harness(async ({ db, request }) => {
+    db.seed('papers/pending', { approved: false, university: 'bracu', uploaderUid: 'someone', storagePath: 'papers/CSE110/someone/pending.pdf', mimeType: 'application/pdf' });
+    db.seed('papers/public', { approved: true, university: 'bracu', uploaderUid: 'someone', storagePath: 'papers/CSE110/someone/public.pdf', mimeType: 'application/pdf' });
+    const campusAdmin = { ...STUDENT, user_id: 'campus-admin', admin: true };
+
+    const adminRead = await request('GET', '/download?paperId=pending', fresh(campusAdmin));
+    assert.equal(adminRead.status, 200);
+    assert.equal(adminRead.headers.get('Cache-Control'), 'private, no-store');
+
+    // Another campus's paper also uses admin power.
+    const outsideAdmin = await request('GET', '/download?paperId=public', fresh(ADMIN));
+    assert.equal(outsideAdmin.status, 200);
+    assert.equal(outsideAdmin.headers.get('Cache-Control'), 'private, no-store');
+
+    const studentRead = await request('GET', '/download?paperId=public', STUDENT);
+    assert.equal(studentRead.status, 200);
+    assert.equal(studentRead.headers.get('Cache-Control'), 'private, max-age=300');
+  }));
 
 // ── 2. CORS ─────────────────────────────────────────────────────────────────
 
