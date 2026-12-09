@@ -42,6 +42,8 @@ export interface FirebaseUserLike {
 export interface AuthBackend {
   onAuthStateChanged(next: (user: FirebaseUserLike | null) => void): () => void;
   signInWithGooglePopup(): Promise<void>;
+  /** Re-confirm the current user in a popup (fresh auth_time); optional for fakes. */
+  reauthenticateWithGooglePopup?(): Promise<void>;
   signOut(): Promise<void>;
 }
 
@@ -84,14 +86,23 @@ async function defaultBackend(
 ): Promise<AuthBackend> {
   const { loadFirebaseClient } = await import('../firebase/firebaseClient.ts');
   const { auth } = await loadFirebaseClient(config, recaptchaV3SiteKey);
-  const { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } =
-    await import('firebase/auth');
+  const {
+    GoogleAuthProvider,
+    onAuthStateChanged,
+    reauthenticateWithPopup,
+    signInWithPopup,
+    signOut,
+  } = await import('firebase/auth');
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
   return {
     onAuthStateChanged: (next) => onAuthStateChanged(auth, next),
     signInWithGooglePopup: async () => {
       await signInWithPopup(auth, provider);
+    },
+    reauthenticateWithGooglePopup: async () => {
+      if (!auth.currentUser) throw new Error('No signed-in user to re-confirm');
+      await reauthenticateWithPopup(auth.currentUser, provider);
     },
     signOut: () => signOut(auth),
   };
@@ -253,6 +264,25 @@ export function createFirebaseAuthSource(options: FirebaseAuthSourceOptions): Fi
           message: err instanceof Error ? err.message : String(err),
         });
         emit({ type: 'sign-in-failed', message: SIGN_IN_FAILED_MESSAGE });
+      }
+    },
+    async reauthenticate() {
+      const user = currentUser;
+      const generation = authGeneration;
+      if (!user || !backend?.reauthenticateWithGooglePopup) return false;
+      try {
+        await backend.reauthenticateWithGooglePopup();
+        // Mint the token that carries the new auth_time now, not on the next read.
+        await user.getIdToken(true);
+        return generation === authGeneration && currentUser === user;
+      } catch (err) {
+        const code = (err as { code?: string } | null)?.code;
+        if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+          logger.warn('platform.auth.reauthenticate_failed', {
+            message: err instanceof Error ? err.message : String(err),
+          });
+        }
+        return false;
       }
     },
     async signOut() {
