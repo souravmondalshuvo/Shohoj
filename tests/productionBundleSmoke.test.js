@@ -49,6 +49,9 @@ const firebaseStubs = {
     export async function signInWithPopup() {
       return { user: null };
     }
+    export async function reauthenticateWithPopup() {
+      return { user: null };
+    }
     export async function signInWithCredential() {
       return { user: null };
     }
