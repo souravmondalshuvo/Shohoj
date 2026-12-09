@@ -71,6 +71,21 @@ function _adminToast(msg) {
   }
 }
 
+// Admin actions that reach the Worker need a sign-in from the last 30 minutes
+// (#1043). Re-confirm it before the request goes out, while the click still
+// counts as a user gesture for the popup. The Worker's own `reauth_required`
+// answer stays the backstop. A build without the helper (no Firebase) skips
+// the check, and the Worker then decides.
+const ADMIN_REAUTH_MESSAGE =
+  'Sign in again to continue. Admin actions need a sign-in from the last 30 minutes.';
+
+async function _ensureRecentAdminSignIn() {
+  if (typeof window._shohoj_ensureRecentAdminSignIn !== 'function') return true;
+  if (await window._shohoj_ensureRecentAdminSignIn()) return true;
+  _adminToast(ADMIN_REAUTH_MESSAGE);
+  return false;
+}
+
 function _adminFormatDate(ts) {
   if (!ts) return '';
   const ms = typeof ts === 'object' && ts.toMillis ? ts.toMillis() : Number(ts);
@@ -751,6 +766,7 @@ async function _onAction(e) {
     if (act === 'preview') {
       const paperId = btn.dataset.paperId;
       if (!paperId) return;
+      if (!(await _ensureRecentAdminSignIn())) return;
       btn.textContent = 'Loading…';
       const url = await getPaperDownloadUrl(paperId);
       btn.textContent = 'Preview';
@@ -771,6 +787,7 @@ async function _onAction(e) {
     }
     if (act === 'delete-paper') {
       if (!confirmDestructive('Delete this paper and its R2 file?', btn.dataset.label || 'this paper')) return;
+      if (!(await _ensureRecentAdminSignIn())) return;
       const res = await window._shohoj_deletePaper?.(btn.dataset.id, btn.dataset.path);
       if (!res?.ok) return _adminToast(res?.error || 'Delete failed');
       _adminToast('Deleted.');
@@ -780,6 +797,7 @@ async function _onAction(e) {
     }
     if (act === 'delete-paper-by-report') {
       if (!confirmDestructive('Delete the reported paper, its R2 file, and this report?', btn.dataset.label)) return;
+      if (!(await _ensureRecentAdminSignIn())) return;
       const res = await window._shohoj_deletePaperByReport?.(btn.dataset.id, btn.dataset.paperId);
       if (!res?.ok) return _adminToast(res?.error || 'Delete failed');
       _adminToast(res.missingPaper ? 'Report dismissed; paper was already gone.' : 'Paper and report deleted.');
