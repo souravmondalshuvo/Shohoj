@@ -31,7 +31,7 @@ import {
   startAfter,
   where,
 } from './firebase-init.js';
-import { installAdminAccessHooks } from './admin-service.js';
+import { adminSignInIsRecent, installAdminAccessHooks } from './admin-service.js';
 import { installAssistantAuthHooks } from './assistant-service.js';
 import { firstDisplayName, isSafeAvatarUrl } from './auth-service.js';
 import { campusReadPlan, campusWriteField } from './campus-scope.js';
@@ -2024,31 +2024,48 @@ async function _retypeGenericBlob(blob) {
   return blob;
 }
 
-window._shohoj_paperDownloadUrl = async function(paperId) {
-  if (!currentUser || !paperId) return null;
+// The paper's bytes as an object URL, or why not: `{ url }` on success, else
+// `{ url: null, status, code, error }`. A refusal keeps the Worker's `code`
+// (`reauth_required`, `account_revoked`, `admin_check_unavailable`, #1043) and
+// its prose `error`, so an admin preview can ask for a fresh sign-in or say
+// what went wrong instead of a generic failure.
+window._shohoj_paperDownload = async function(paperId) {
+  if (!currentUser || !paperId) return { url: null };
   const base = getPapersWorkerUrl();
   if (!base) {
     console.warn('[Shohoj] papers worker URL not configured');
-    return null;
+    return { url: null };
   }
   const token = await getCurrentUserIdToken(currentUser);
-  if (!token) return null;
+  if (!token) return { url: null };
   try {
     const res = await fetch(`${base}/download?paperId=${encodeURIComponent(paperId)}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
       console.warn('[Shohoj] paperDownloadUrl: worker returned', res.status);
-      return null;
+      let body = null;
+      try { body = await res.json(); } catch { /* not JSON: no reason to keep */ }
+      return {
+        url: null,
+        status: res.status,
+        code: typeof body?.code === 'string' ? body.code : null,
+        error: typeof body?.error === 'string' ? body.error : null,
+      };
     }
     const blob = await _retypeGenericBlob(await res.blob());
     const url = URL.createObjectURL(blob);
     setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
-    return url;
+    return { url };
   } catch (e) {
     console.warn('[Shohoj] paperDownloadUrl failed:', e);
-    return null;
+    return { url: null };
   }
+};
+
+// URL-or-null, for callers that only need to know whether it worked.
+window._shohoj_paperDownloadUrl = async function(paperId) {
+  return (await window._shohoj_paperDownload(paperId)).url;
 };
 
 window._shohoj_uploadPaper = async function({ file, courseCode, type, title, semester, facultyInitials }) {
@@ -2113,27 +2130,36 @@ installAdminAccessHooks({ isAdminUser: _isAdminUser });
 
 // The Worker refuses admin actions unless the admin signed in within the last
 // 30 minutes (#1043, worker/adminSession.js, `code: "reauth_required"`). Token
-// refreshes do not count, because auth_time only moves on a real sign-in. The
-// dashboard calls this before an admin action. When the sign-in is older than
-// ADMIN_REAUTH_AFTER_MS (five minutes under the Worker's window, for clock
-// skew and a slow click), it asks Google to confirm the account in a popup.
-// That is a REauthentication: the session and this device's data stay as
-// they are. Sign-out would wipe the device (#627). Resolves true when the
-// sign-in is recent, false when the admin dismissed the popup or it failed.
-const ADMIN_REAUTH_AFTER_MS = 25 * 60 * 1000;
+// refreshes do not count, because auth_time only moves on a real sign-in.
+// Admin previews and deletes call this first. When the sign-in is not recent
+// by adminSignInIsRecent (admin-service.js: 25 minutes, plus the Worker's
+// future-skew rule), it asks Google to confirm the account in a popup.
+// `{ force: true }` skips that check. Callers pass it after the Worker itself
+// answered `reauth_required`. That is a REauthentication: the session and this
+// device's data stay as they are. Sign-out would wipe the device (#627).
+// Resolves true when the sign-in is recent, false when the admin dismissed
+// the popup or it failed.
+let _adminReauth = { uid: null, at: null };
 
-window._shohoj_ensureRecentAdminSignIn = async function() {
+window._shohoj_ensureRecentAdminSignIn = async function({ force = false } = {}) {
   if (!currentUser || !_isAdminUser()) return false;
-  try {
-    const result = await currentUser.getIdTokenResult();
-    const authTime = Date.parse(result?.authTime || '');
-    if (Number.isFinite(authTime) && Date.now() - authTime < ADMIN_REAUTH_AFTER_MS) return true;
-  } catch (_e) {
-    // Fall through to the popup: it re-establishes a fresh token either way.
+  if (!force) {
+    try {
+      const result = await currentUser.getIdTokenResult();
+      const recent = adminSignInIsRecent({
+        authTimeMs: Date.parse(result?.authTime || ''),
+        nowMs: Date.now(),
+        lastReauthAtMs: _adminReauth.uid === currentUser.uid ? _adminReauth.at : null,
+      });
+      if (recent) return true;
+    } catch (_e) {
+      // Fall through to the popup: it re-establishes a fresh token either way.
+    }
   }
   try {
     await reauthenticateWithPopup(currentUser, provider);
     await currentUser.getIdToken(true);
+    _adminReauth = { uid: currentUser.uid, at: Date.now() };
     return true;
   } catch (e) {
     if (e?.code !== 'auth/popup-closed-by-user' && e?.code !== 'auth/cancelled-popup-request') {
