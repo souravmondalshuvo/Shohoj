@@ -70,20 +70,14 @@ export async function getPaperDownloadUrl(paperId) {
   return window._shohoj_paperDownloadUrl(paperId);
 }
 
-// Why the Worker refused a read that needed admin power (#1043). The Worker
-// sends its own prose in `error`. These are the fallbacks, worded the same.
+// Fallbacks for the Worker's admin refusals (#1043); it sends its own prose.
 export const ADMIN_REFUSAL_MESSAGES = {
   reauth_required: 'Sign in again to continue. Admin actions need a sign-in from the last 30 minutes.',
   account_revoked: 'This account has been disabled or signed out everywhere. Sign in again.',
   admin_check_unavailable: 'Could not confirm your admin session right now. Try again shortly.',
 };
 
-/**
- * The paper as `{ url }`, or `{ url: null, code, error }` when refused. When
- * the Worker answers `reauth_required`, this asks the admin to confirm their
- * sign-in in a popup and tries once more. Students never get that answer,
- * so they never see the popup.
- */
+// On `reauth_required`, re-sign-in once (forced) and retry.
 export async function getPaperDownloadWithReauth(paperId) {
   if (typeof window._shohoj_paperDownload !== 'function') {
     return { url: await getPaperDownloadUrl(paperId) };
@@ -95,7 +89,6 @@ export async function getPaperDownloadWithReauth(paperId) {
   return (await window._shohoj_paperDownload(paperId)) || { url: null };
 }
 
-/** What to tell the user when getPaperDownloadWithReauth gave no URL. */
 export function paperDownloadFailureMessage(result, fallback) {
   const code = result?.code;
   if (code && Object.hasOwn(ADMIN_REFUSAL_MESSAGES, code)) {
