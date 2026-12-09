@@ -3,7 +3,8 @@
 // approved papers. Upload and reporting flows hang off this view.
 
 import {
-  fetchRecentPapers, fetchPapersByCourse, getPaperDownloadUrl,
+  fetchRecentPapers, fetchPapersByCourse,
+  getPaperDownloadWithReauth, paperDownloadFailureMessage, ADMIN_REFUSAL_MESSAGES,
   uploadPaper, reportPaper, isKnownCourseCode, normalizeCourseCode,
   PAPER_TYPE_LABELS, paperTimestampMs, MAX_FILE_SIZE,
   isPaperAdmin, fetchUnapprovedPapers, fetchPaperReports,
@@ -225,10 +226,19 @@ async function _openModerationPanel() {
     if (previewBtn) {
       const paperId = previewBtn.dataset.id;
       if (!paperId) return;
+      // A pending paper is read with admin power, which needs a sign-in from
+      // the last 30 minutes (#1043). Confirm it while the click still counts
+      // as a gesture for the popup, before the request goes out.
+      if (typeof window._shohoj_ensureRecentAdminSignIn === 'function'
+          && !(await window._shohoj_ensureRecentAdminSignIn())) {
+        _toast(ADMIN_REFUSAL_MESSAGES.reauth_required);
+        return;
+      }
       previewBtn.disabled = true;
-      const url = await getPaperDownloadUrl(paperId);
+      const result = await getPaperDownloadWithReauth(paperId);
       previewBtn.disabled = false;
-      if (url) window.open(url, '_blank', 'noopener');
+      if (result?.url) window.open(result.url, '_blank', 'noopener');
+      else _toast(paperDownloadFailureMessage(result, 'Could not load preview.'));
       return;
     }
     if (approveBtn) {
@@ -327,11 +337,12 @@ async function _onListClick(e) {
     if (!paperId) return;
     pv.disabled = true;
     pv.innerHTML = '<span>Loading…</span>';
-    const url = await getPaperDownloadUrl(paperId);
+    const result = await getPaperDownloadWithReauth(paperId);
+    const url = result?.url;
     pv.disabled = false;
     pv.innerHTML = _LBL_PREVIEW;
     if (!url) {
-      _toast('Could not load preview.');
+      _toast(paperDownloadFailureMessage(result, 'Could not load preview.'));
       return;
     }
     openPreviewModal({ url, title: pv.dataset.title || 'Preview', mimeType: pv.dataset.mime });
@@ -343,11 +354,12 @@ async function _onListClick(e) {
     if (!paperId) return;
     dl.disabled = true;
     dl.innerHTML = '<span>Loading…</span>';
-    const url = await getPaperDownloadUrl(paperId);
+    const result = await getPaperDownloadWithReauth(paperId);
+    const url = result?.url;
     dl.disabled = false;
     dl.innerHTML = _LBL_DOWNLOAD;
     if (!url) {
-      _toast('Could not fetch download link.');
+      _toast(paperDownloadFailureMessage(result, 'Could not fetch download link.'));
       return;
     }
     window.open(url, '_blank', 'noopener');
