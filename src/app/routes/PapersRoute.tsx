@@ -10,6 +10,7 @@
 // Data access lives in platform/firebase/papersRepo. E2E seams:
 //   window.__shohojPapersRepo     — repo injection
 //   window.__shohojPapersIdentity — {uid,email} signed-in stand-in
+//   window.__shohojPapersReauth   — stand-in for the re-sign-in popup (#1043)
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -24,11 +25,13 @@ import {
 import { BRACU_COURSE_DB } from '../../features/calculator/catalog.ts';
 import {
   createPapersRepo,
+  downloadFailureMessage,
   REPORT_REASON_MAX,
+  type DownloadResult,
   type PaperRecord,
   type PapersRepo,
 } from '../../platform/firebase/papersRepo.ts';
-import { useAuth, useIdToken, useUniversity } from '../providers/AuthProvider';
+import { useAuth, useIdToken, useReauthenticate, useUniversity } from '../providers/AuthProvider';
 import { useRuntimeConfig } from '../providers/RuntimeConfigProvider';
 import { useNotifications } from '../../state/NotificationProvider';
 
@@ -36,6 +39,7 @@ declare global {
   interface Window {
     __shohojPapersRepo?: PapersRepo;
     __shohojPapersIdentity?: { uid: string; email: string };
+    __shohojPapersReauth?: () => Promise<boolean>;
   }
 }
 
@@ -88,6 +92,7 @@ export function Component() {
   }, [auth]);
 
   const getIdToken = useIdToken();
+  const reauthenticateAccount = useReauthenticate();
   // The campus being shown; an admin's switch rebuilds the repo and refetches.
   const readCampus = useUniversity()?.id;
   const repo = useMemo<PapersRepo | null>(() => {
@@ -161,12 +166,25 @@ export function Component() {
   const openPaper = async (paper: PaperRecord, mode: 'preview' | 'download') => {
     if (!repo || busyId !== null) return;
     setBusyId(paper.id);
-    try {
+    const fetchOnce = async (): Promise<DownloadResult> => {
+      if (repo.download) return repo.download(paper.id);
       const url = await repo.downloadUrl(paper.id);
-      if (!url) {
-        notify({ kind: 'error', message: 'Could not fetch the file. Try again shortly.' });
+      return url ? { ok: true, url } : { ok: false };
+    };
+    try {
+      let result = await fetchOnce();
+      // A read that used admin power and found the sign-in too old (#1043):
+      // confirm the account in a popup, then try once more. Students never get
+      // this answer.
+      if (!result.ok && result.code === 'reauth_required') {
+        const reauthenticate = window.__shohojPapersReauth ?? reauthenticateAccount;
+        if (await reauthenticate()) result = await fetchOnce();
+      }
+      if (!result.ok) {
+        notify({ kind: 'error', message: downloadFailureMessage(result) });
         return;
       }
+      const url = result.url;
       if (mode === 'preview') {
         window.open(url, '_blank', 'noopener');
       } else {
