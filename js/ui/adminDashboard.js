@@ -10,7 +10,7 @@
 // Charts via Chart.js loaded from CDN in index.html.
 
 import { escHtml, escAttr, confirmDestructive, REFRESH_ICON_SVG } from '../core/helpers.js';
-import { getPaperDownloadUrl } from '../core/papers.js';
+import { getPaperDownloadWithReauth, paperDownloadFailureMessage } from '../core/papers.js';
 import { openPreviewModal } from './previewModal.js';
 
 let _open = false;
@@ -768,10 +768,11 @@ async function _onAction(e) {
       if (!paperId) return;
       if (!(await _ensureRecentAdminSignIn())) return;
       btn.textContent = 'Loading…';
-      const url = await getPaperDownloadUrl(paperId);
+      const result = await getPaperDownloadWithReauth(paperId);
       btn.textContent = 'Preview';
+      const url = result?.url;
       if (!url) {
-        _adminToast('Could not load preview.');
+        _adminToast(paperDownloadFailureMessage(result, 'Could not load preview.'));
         return;
       }
       openPreviewModal({ url, title: btn.dataset.title || 'Preview', mimeType: btn.dataset.mime });
