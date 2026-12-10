@@ -1,0 +1,1 @@
+import{ct as e}from"./index-v1Wr1hIO.js";import{t}from"./jsx-runtime-Bf270uCm.js";var n=t();function r(){return(0,n.jsxs)(`section`,{className:`shell-page`,role:`alert`,children:[(0,n.jsx)(`h1`,{children:`Page not found`}),(0,n.jsx)(`p`,{children:`That page doesn’t exist.`}),(0,n.jsx)(e,{to:`/`,children:`Back to home`})]})}export{r as Component};

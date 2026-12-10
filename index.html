@@ -50,7 +50,7 @@
     })();
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://www.gstatic.com https://www.google.com https://www.googletagmanager.com https://apis.google.com https://accounts.google.com 'sha256-FSP5kEo+EQAltpL69fDpwxUmaimECec3yxvnXM7rAq4=' 'sha256-vdkfU1m1btaysHajnoBUE6b4APFE9v4GGckgXAj76NI=' 'sha256-3l/2OSZeRTH5V+K+PhNP3EfiTbVLFpQb1b0Z0/MqB7k=' 'sha256-efOfUhdUMob3DWCOy6wt0uGE5G+HsktEYget2rKwC9M=' 'sha256-jYJH8G73VZL06mqd9v2hsZoPWZeUst9Ih7jUggig5AM=' 'sha256-sygEVOj+hKszCMW6ROVR/P0fwekh+sKluj7ygI4ZXEo=' 'sha256-tINMCLOWfNEVS9XuUq/rCXDkVbZ6a6HtAJF8r6mZ0l8=' 'sha256-aFfJk+wzjMboeozsITwMI2pAsRqnapPdO+xeqtXahJA='; worker-src 'self' https://cdnjs.cloudflare.com blob:; style-src 'self' https://fonts.googleapis.com https://accounts.google.com 'unsafe-inline'; font-src https://fonts.gstatic.com; connect-src https://www.gstatic.com 'self' blob: https://www.gstatic.com https://www.google.com https://accounts.google.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firebaseappcheck.googleapis.com https://content-firebaseappcheck.googleapis.com https://www.googleapis.com https://www.google-analytics.com https://region1.google-analytics.com https://shohoj-papers.souravmondal033.workers.dev https://usis-cdn.eniamza.com; img-src 'self' data: https://*.googleusercontent.com; frame-src 'self' blob: https://accounts.google.com https://www.google.com https://*.firebaseapp.com https://shohoj-papers.souravmondal033.workers.dev; frame-ancestors 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://www.gstatic.com https://www.google.com https://www.googletagmanager.com https://apis.google.com https://accounts.google.com 'sha256-FSP5kEo+EQAltpL69fDpwxUmaimECec3yxvnXM7rAq4=' 'sha256-vdkfU1m1btaysHajnoBUE6b4APFE9v4GGckgXAj76NI=' 'sha256-3l/2OSZeRTH5V+K+PhNP3EfiTbVLFpQb1b0Z0/MqB7k=' 'sha256-efOfUhdUMob3DWCOy6wt0uGE5G+HsktEYget2rKwC9M=' 'sha256-L8w3MCgnx+Nnx72fjJUZgPUZqq9nvXvu8YvrhfHyEn0=' 'sha256-sygEVOj+hKszCMW6ROVR/P0fwekh+sKluj7ygI4ZXEo=' 'sha256-tINMCLOWfNEVS9XuUq/rCXDkVbZ6a6HtAJF8r6mZ0l8=' 'sha256-w2CKASo7A0jQ6QdY8pP4AXkI3VHzySc22iiRFcWn2JQ='; worker-src 'self' https://cdnjs.cloudflare.com blob:; style-src 'self' https://fonts.googleapis.com https://accounts.google.com 'unsafe-inline'; font-src https://fonts.gstatic.com; connect-src https://www.gstatic.com 'self' blob: https://www.gstatic.com https://www.google.com https://accounts.google.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firebaseappcheck.googleapis.com https://content-firebaseappcheck.googleapis.com https://www.googleapis.com https://www.google-analytics.com https://region1.google-analytics.com https://shohoj-papers.souravmondal033.workers.dev https://usis-cdn.eniamza.com; img-src 'self' data: https://*.googleusercontent.com; frame-src 'self' blob: https://accounts.google.com https://www.google.com https://*.firebaseapp.com https://shohoj-papers.souravmondal033.workers.dev; frame-ancestors 'none';">
   <title>Shohoj — সহজ | University Life, Made Simple</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%232ECC71'/><text x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-family='serif' font-size='38' font-weight='900' fill='%230b0f0d'>স</text></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -10908,6 +10908,7 @@ import {
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
+  reauthenticateWithPopup,
   signInWithCredential,
   signInWithPopup,
   signOut,
@@ -11370,6 +11371,22 @@ function applyPersonalSlices(snapshot, uid) {
 }
 
 // ── js/auth/admin-service.js ────────────────────────────────────
+// #1043: recent = within 25 min (the Worker allows 30), not >5 min in the
+// future (Worker skew rule), or re-confirmed on this device in the last 25 min
+// (so a skewed clock doesn't re-prompt). Rationale: worker/adminSession.js.
+const ADMIN_REAUTH_AFTER_MS = 25 * 60 * 1000;
+const ADMIN_FUTURE_SKEW_MS = 5 * 60 * 1000;
+
+function adminSignInIsRecent({ authTimeMs, nowMs, lastReauthAtMs = null }) {
+  if (Number.isFinite(lastReauthAtMs)) {
+    const sinceReauth = nowMs - lastReauthAtMs;
+    if (sinceReauth >= 0 && sinceReauth < ADMIN_REAUTH_AFTER_MS) return true;
+  }
+  if (!Number.isFinite(authTimeMs)) return false;
+  const age = nowMs - authTimeMs;
+  return age >= -ADMIN_FUTURE_SKEW_MS && age < ADMIN_REAUTH_AFTER_MS;
+}
+
 function installAdminAccessHooks({ isAdminUser }) {
   window._shohoj_isPaperAdmin = function() {
     return isAdminUser();
@@ -13657,31 +13674,44 @@ async function _retypeGenericBlob(blob) {
   return blob;
 }
 
-window._shohoj_paperDownloadUrl = async function(paperId) {
-  if (!currentUser || !paperId) return null;
+// `{ url }`, or `{ url: null, status, code, error }` keeping the Worker's
+// refusal (#1043) so admin previews can say why.
+window._shohoj_paperDownload = async function(paperId) {
+  if (!currentUser || !paperId) return { url: null };
   const base = getPapersWorkerUrl();
   if (!base) {
     console.warn('[Shohoj] papers worker URL not configured');
-    return null;
+    return { url: null };
   }
   const token = await getCurrentUserIdToken(currentUser);
-  if (!token) return null;
+  if (!token) return { url: null };
   try {
     const res = await fetch(`${base}/download?paperId=${encodeURIComponent(paperId)}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
       console.warn('[Shohoj] paperDownloadUrl: worker returned', res.status);
-      return null;
+      let body = null;
+      try { body = await res.json(); } catch { /* not JSON */ }
+      return {
+        url: null,
+        status: res.status,
+        code: typeof body?.code === 'string' ? body.code : null,
+        error: typeof body?.error === 'string' ? body.error : null,
+      };
     }
     const blob = await _retypeGenericBlob(await res.blob());
     const url = URL.createObjectURL(blob);
     setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
-    return url;
+    return { url };
   } catch (e) {
     console.warn('[Shohoj] paperDownloadUrl failed:', e);
-    return null;
+    return { url: null };
   }
+};
+
+window._shohoj_paperDownloadUrl = async function(paperId) {
+  return (await window._shohoj_paperDownload(paperId)).url;
 };
 
 window._shohoj_uploadPaper = async function({ file, courseCode, type, title, semester, facultyInitials }) {
@@ -13743,6 +13773,39 @@ function _isAdminUser() {
 }
 
 installAdminAccessHooks({ isAdminUser: _isAdminUser });
+
+// #1043: re-confirm an admin whose sign-in isn't recent (adminSignInIsRecent)
+// with a popup; `force` skips the check after a Worker `reauth_required`.
+// Reauthenticates, never signs out (that wipes the device, #627).
+let _adminReauth = { uid: null, at: null };
+
+window._shohoj_ensureRecentAdminSignIn = async function({ force = false } = {}) {
+  if (!currentUser || !_isAdminUser()) return false;
+  if (!force) {
+    try {
+      const result = await currentUser.getIdTokenResult();
+      const recent = adminSignInIsRecent({
+        authTimeMs: Date.parse(result?.authTime || ''),
+        nowMs: Date.now(),
+        lastReauthAtMs: _adminReauth.uid === currentUser.uid ? _adminReauth.at : null,
+      });
+      if (recent) return true;
+    } catch (_e) {
+      // Fall through to the popup: it re-establishes a fresh token either way.
+    }
+  }
+  try {
+    await reauthenticateWithPopup(currentUser, provider);
+    await currentUser.getIdToken(true);
+    _adminReauth = { uid: currentUser.uid, at: Date.now() };
+    return true;
+  } catch (e) {
+    if (e?.code !== 'auth/popup-closed-by-user' && e?.code !== 'auth/cancelled-popup-request') {
+      console.warn('[Shohoj] admin re-sign-in failed:', e?.code || e?.message || e);
+    }
+    return false;
+  }
+};
 
 window._shohoj_fetchUnapprovedPapers = async function() {
   if (!_isAdminUser()) return [];
@@ -20232,6 +20295,33 @@ async function getPaperDownloadUrl(paperId) {
   return window._shohoj_paperDownloadUrl(paperId);
 }
 
+// Fallbacks for the Worker's admin refusals (#1043); it sends its own prose.
+const ADMIN_REFUSAL_MESSAGES = {
+  reauth_required: 'Sign in again to continue. Admin actions need a sign-in from the last 30 minutes.',
+  account_revoked: 'This account has been disabled or signed out everywhere. Sign in again.',
+  admin_check_unavailable: 'Could not confirm your admin session right now. Try again shortly.',
+};
+
+// On `reauth_required`, re-sign-in once (forced) and retry.
+async function getPaperDownloadWithReauth(paperId) {
+  if (typeof window._shohoj_paperDownload !== 'function') {
+    return { url: await getPaperDownloadUrl(paperId) };
+  }
+  const first = await window._shohoj_paperDownload(paperId);
+  if (first?.url || first?.code !== 'reauth_required') return first || { url: null };
+  if (typeof window._shohoj_ensureRecentAdminSignIn !== 'function') return first;
+  if (!(await window._shohoj_ensureRecentAdminSignIn({ force: true }))) return first;
+  return (await window._shohoj_paperDownload(paperId)) || { url: null };
+}
+
+function paperDownloadFailureMessage(result, fallback) {
+  const code = result?.code;
+  if (code && Object.hasOwn(ADMIN_REFUSAL_MESSAGES, code)) {
+    return result.error || ADMIN_REFUSAL_MESSAGES[code];
+  }
+  return fallback;
+}
+
 async function uploadPaper(payload) {
   if (typeof window._shohoj_uploadPaper !== 'function') {
     return { ok: false, error: 'Upload unavailable' };
@@ -24720,10 +24810,19 @@ async function _openModerationPanel() {
     if (previewBtn) {
       const paperId = previewBtn.dataset.id;
       if (!paperId) return;
+      // A pending paper is read with admin power, which needs a sign-in from
+      // the last 30 minutes (#1043). Confirm it while the click still counts
+      // as a gesture for the popup, before the request goes out.
+      if (typeof window._shohoj_ensureRecentAdminSignIn === 'function'
+          && !(await window._shohoj_ensureRecentAdminSignIn())) {
+        _toast(ADMIN_REFUSAL_MESSAGES.reauth_required);
+        return;
+      }
       previewBtn.disabled = true;
-      const url = await getPaperDownloadUrl(paperId);
+      const result = await getPaperDownloadWithReauth(paperId);
       previewBtn.disabled = false;
-      if (url) window.open(url, '_blank', 'noopener');
+      if (result?.url) window.open(result.url, '_blank', 'noopener');
+      else _toast(paperDownloadFailureMessage(result, 'Could not load preview.'));
       return;
     }
     if (approveBtn) {
@@ -24822,11 +24921,12 @@ async function _onListClick(e) {
     if (!paperId) return;
     pv.disabled = true;
     pv.innerHTML = '<span>Loading…</span>';
-    const url = await getPaperDownloadUrl(paperId);
+    const result = await getPaperDownloadWithReauth(paperId);
+    const url = result?.url;
     pv.disabled = false;
     pv.innerHTML = _LBL_PREVIEW;
     if (!url) {
-      _toast('Could not load preview.');
+      _toast(paperDownloadFailureMessage(result, 'Could not load preview.'));
       return;
     }
     openPreviewModal({ url, title: pv.dataset.title || 'Preview', mimeType: pv.dataset.mime });
@@ -24838,11 +24938,12 @@ async function _onListClick(e) {
     if (!paperId) return;
     dl.disabled = true;
     dl.innerHTML = '<span>Loading…</span>';
-    const url = await getPaperDownloadUrl(paperId);
+    const result = await getPaperDownloadWithReauth(paperId);
+    const url = result?.url;
     dl.disabled = false;
     dl.innerHTML = _LBL_DOWNLOAD;
     if (!url) {
-      _toast('Could not fetch download link.');
+      _toast(paperDownloadFailureMessage(result, 'Could not fetch download link.'));
       return;
     }
     window.open(url, '_blank', 'noopener');
