@@ -10,7 +10,11 @@
 // Charts via Chart.js loaded from CDN in index.html.
 
 import { escHtml, escAttr, confirmDestructive, REFRESH_ICON_SVG } from '../core/helpers.js';
-import { getPaperDownloadUrl } from '../core/papers.js';
+import {
+  ADMIN_REFUSAL_MESSAGES,
+  getPaperDownloadWithReauth,
+  paperDownloadFailureMessage,
+} from '../core/papers.js';
 import { openPreviewModal } from './previewModal.js';
 
 let _open = false;
@@ -69,6 +73,15 @@ function _adminToast(msg) {
   } else {
     alert(msg);
   }
+}
+
+// #1043: confirm a recent sign-in while the click still allows a popup; the
+// Worker's `reauth_required` stays the backstop.
+async function _ensureRecentAdminSignIn() {
+  if (typeof window._shohoj_ensureRecentAdminSignIn !== 'function') return true;
+  if (await window._shohoj_ensureRecentAdminSignIn()) return true;
+  _adminToast(ADMIN_REFUSAL_MESSAGES.reauth_required);
+  return false;
 }
 
 function _adminFormatDate(ts) {
@@ -751,11 +764,13 @@ async function _onAction(e) {
     if (act === 'preview') {
       const paperId = btn.dataset.paperId;
       if (!paperId) return;
+      if (!(await _ensureRecentAdminSignIn())) return;
       btn.textContent = 'Loading…';
-      const url = await getPaperDownloadUrl(paperId);
+      const result = await getPaperDownloadWithReauth(paperId);
       btn.textContent = 'Preview';
+      const url = result?.url;
       if (!url) {
-        _adminToast('Could not load preview.');
+        _adminToast(paperDownloadFailureMessage(result, 'Could not load preview.'));
         return;
       }
       openPreviewModal({ url, title: btn.dataset.title || 'Preview', mimeType: btn.dataset.mime });
@@ -771,6 +786,7 @@ async function _onAction(e) {
     }
     if (act === 'delete-paper') {
       if (!confirmDestructive('Delete this paper and its R2 file?', btn.dataset.label || 'this paper')) return;
+      if (!(await _ensureRecentAdminSignIn())) return;
       const res = await window._shohoj_deletePaper?.(btn.dataset.id, btn.dataset.path);
       if (!res?.ok) return _adminToast(res?.error || 'Delete failed');
       _adminToast('Deleted.');
@@ -780,6 +796,7 @@ async function _onAction(e) {
     }
     if (act === 'delete-paper-by-report') {
       if (!confirmDestructive('Delete the reported paper, its R2 file, and this report?', btn.dataset.label)) return;
+      if (!(await _ensureRecentAdminSignIn())) return;
       const res = await window._shohoj_deletePaperByReport?.(btn.dataset.id, btn.dataset.paperId);
       if (!res?.ok) return _adminToast(res?.error || 'Delete failed');
       _adminToast(res.missingPaper ? 'Report dismissed; paper was already gone.' : 'Paper and report deleted.');

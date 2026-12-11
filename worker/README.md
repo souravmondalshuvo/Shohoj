@@ -194,7 +194,7 @@ Edit `wrangler.toml` if these change:
 | Var                   | What it does                                           |
 | --------------------- | ------------------------------------------------------ |
 | `FIREBASE_PROJECT_ID` | Firebase project ID — used to validate token audience  |
-| `ALLOWED_ORIGINS`     | Comma-separated CORS origins (live site + localhost)   |
+| `ALLOWED_ORIGINS`     | Comma-separated CORS origins. **Production lists the live site only.** Localhost origins for `wrangler dev` come from `.dev.vars` (see "Local dev"). |
 | `ADMIN_EMAIL`         | Upload-notification email recipient (admin)            |
 | `ADMIN_MODERATION_URL` | Optional link included in upload-notification emails  |
 | `EMAIL_FROM`          | **Verified-domain** sender for seat-alert + upload emails (see "Email delivery setup"). Required for any email to send; never falls back to a default. |
@@ -292,7 +292,58 @@ After changing any of these, redeploy with `npx wrangler deploy`.
 ## Local dev
 
 ```bash
+cp .dev.vars.example .dev.vars   # once: localhost CORS origins (+ SERVICE_ACCOUNT_JSON)
 npx wrangler dev
 ```
 
 Runs the Worker on `http://127.0.0.1:8787` with a local R2 stub.
+
+`wrangler.toml` deliberately lists only the production origin in
+`ALLOWED_ORIGINS` (#1043). `wrangler dev` reads `.dev.vars` (gitignored) on top
+of `[vars]`, and that is where the localhost origins live. Without it, every
+browser call from a local page answers `403 Forbidden origin`. A page on
+localhost can no longer call the **deployed** Worker either: point
+`PAPERS_WORKER_URL` at `wrangler dev` for local work against the Worker.
+
+## Admin session checks
+
+Routes that use the `admin` claim (`DELETE /file`, and `GET /download` when
+reading another campus's paper or someone else's unapproved upload) also
+require, on top of a valid token (#1043, `adminSession.js`):
+
+- **A recent sign-in.** `auth_time` must be within 30 minutes. Otherwise the
+  route answers `401 { code: "reauth_required" }`, and the admin dashboard
+  prompts a re-sign-in.
+- **A live account.** Identity Toolkit `accounts:lookup` must show the account
+  exists, is not disabled, and that the token's `auth_time` is not before
+  `validSince`, which moves when sessions are revoked. Otherwise the answer is
+  `401 { code: "account_revoked" }`. Lookups are cached for 60 s per uid.
+
+The lookup uses `SERVICE_ACCOUNT_JSON` with the `identitytoolkit` OAuth scope.
+The service account needs permission to read Firebase Auth users
+(`firebaseauth.users.get`, held by the Firebase Admin SDK service agent role
+that `firebase-adminsdk-*` keys carry). If the lookup fails for any reason, the
+admin action is refused with `503 { code: "admin_check_unavailable" }`. It
+fails **closed** on purpose. Student routes never run this check.
+
+- **Bounded.** The service-account token exchange and `accounts:lookup` each
+  give up after 8 s (`googleCallSignal()` in `adminSession.js`). A timeout is
+  a lookup failure, so the answer is the same fail-closed 503.
+- **Not cached.** A download that used admin power answers
+  `Cache-Control: private, no-store`, so the browser cannot reopen it later
+  without the Worker re-running the check. Student downloads keep
+  `private, max-age=300`.
+- **Demotion is immediate.** `npm run set:admin -- <uid> --revoke` removes the
+  claim **and** revokes the user's refresh tokens. That moves `validSince`
+  forward, so tokens issued before the demotion, which still say
+  `admin: true`, are refused within the 60 s cache.
+- **Clients:** the legacy dashboard, the Papers tab and the shell Papers route
+  turn `reauth_required` into a re-sign-in popup, then retry once. The other
+  two codes are shown as a message.
+
+**Known limitation.** These checks cover Worker routes only. Admin actions
+that write straight to Firestore (approve a paper, delete a review, dismiss a
+report) are authorised by Firestore rules, which see the `admin` claim but not
+`validSince`. A revoked or demoted admin's unexpired ID token (at most an hour
+old) can still make those writes until it expires. Closing that means moving
+those writes behind a Worker route.

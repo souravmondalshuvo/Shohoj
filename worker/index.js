@@ -1,7 +1,9 @@
 // ── Shohoj papers Worker ─────────────────────────────────────────────────────
 // Auth-proxy in front of an R2 bucket + server-mediated faculty-review writes.
-// Every request must carry a Firebase ID token belonging to a BRACU student
-// (email matches *@g.bracu.ac.bd) or an admin (custom claim `admin === true`).
+// Every request must carry a Firebase ID token belonging to a verified Google
+// account on a supported campus domain (see campus.generated.js) or an admin
+// (custom claim `admin === true`). Routes that USE admin power additionally
+// require a recent sign-in and a live, unrevoked account — see adminSession.js.
 //
 // Endpoints
 //   POST   /upload                multipart-less file upload to R2 (BRACU only)
@@ -9,7 +11,8 @@
 //                                 paper doc, after re-checking that the caller
 //                                 can read the doc (Firestore rules enforce
 //                                 approved/uploader/admin)
-//   DELETE /file?path=…           admin-only R2 delete
+//   DELETE /file?path=…           admin-only R2 delete (recent sign-in +
+//                                 live account required, adminSession.js)
 //   POST   /reviews               creates a facultyReviews doc with the
 //                                 canonical sha256(uid|initials|course) ID
 //                                 via a service-account write — clients are
@@ -85,6 +88,12 @@ import {
 } from './assistant.js';
 import { buildAssistantProviders, runAssistantTurn } from './assistantProviders.js';
 import { hasTurnKey, signAssistantTurn, trustedTranscript } from './assistantTurns.js';
+import {
+  AdminSessionError,
+  IDENTITY_TOOLKIT_SCOPE,
+  assertLiveAdminSession,
+  googleCallSignal,
+} from './adminSession.js';
 import { buildExtractionProviders, runExtractionTurn } from './extractionProviders.js';
 import { parseCalendarFeedPath, redactFeedPath } from './calendarFeed.js';
 import { createCalendarFeed, deleteCalendarFeed, getCalendarFeed } from './calendarFeedHandlers.js';
@@ -202,7 +211,7 @@ async function verifyFirebaseToken(token, env) {
     throw new AuthError(e?.message || 'Token verification failed');
   }
   if (!isAllowedFirebasePayload(payload)) {
-    throw new AuthError('Verified BRACU Google account required');
+    throw new AuthError('Verified university Google account required');
   }
   return payload;
 }
@@ -444,12 +453,22 @@ function mimeMatches(declared, sniffed) {
 // the worker the `datastore` scope, which is sufficient to call the Firestore
 // REST API as a privileged identity (bypassing rules) for /upload metadata and
 // /reviews writes.
-let _saTokenCache = { token: null, expiresAt: 0 };
+//
+// Tokens are cached per scope. Admin routes ask for a separate
+// `identitytoolkit` token for the accounts:lookup revocation check, so the
+// Firestore token keeps exactly the scope it always had.
+const DATASTORE_SCOPE = 'https://www.googleapis.com/auth/datastore';
+const _saTokenCache = new Map(); // scope → { token, expiresAt }
 
-async function getServiceAccountAccessToken(env) {
+export function __resetServiceAccountTokenCacheForTests() {
+  _saTokenCache.clear();
+}
+
+async function getServiceAccountAccessToken(env, scope = DATASTORE_SCOPE) {
   const now = Math.floor(Date.now() / 1000);
-  if (_saTokenCache.token && _saTokenCache.expiresAt - now > 60) {
-    return _saTokenCache.token;
+  const cached = _saTokenCache.get(scope);
+  if (cached?.token && cached.expiresAt - now > 60) {
+    return cached.token;
   }
   if (!env.SERVICE_ACCOUNT_JSON) {
     throw new Error('SERVICE_ACCOUNT_JSON secret is not configured');
@@ -464,9 +483,7 @@ async function getServiceAccountAccessToken(env) {
     throw new Error('SERVICE_ACCOUNT_JSON missing required fields');
   }
   const pk = await importPKCS8(sa.private_key, 'RS256');
-  const assertion = await new SignJWT({
-    scope: 'https://www.googleapis.com/auth/datastore',
-  })
+  const assertion = await new SignJWT({ scope })
     .setProtectedHeader({ alg: 'RS256', typ: 'JWT' })
     .setIssuer(sa.client_email)
     .setAudience(sa.token_uri)
@@ -478,21 +495,43 @@ async function getServiceAccountAccessToken(env) {
     grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
     assertion,
   });
+  // Bounded: a token endpoint that never answers must surface as an error
+  // (every caller answers 503) rather than hang the request.
   const res = await fetch(sa.token_uri, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body,
+    signal: googleCallSignal(),
   });
   if (!res.ok) {
     const txt = await res.text().catch(() => '');
     throw new Error(`Service-account token exchange failed: ${res.status} ${txt.slice(0, 200)}`);
   }
   const data = await res.json();
-  _saTokenCache = {
+  _saTokenCache.set(scope, {
     token: data.access_token,
     expiresAt: now + (data.expires_in || 3600),
-  };
-  return _saTokenCache.token;
+  });
+  return data.access_token;
+}
+
+// ── Admin gate ──────────────────────────────────────────────────────────────
+// Every use of the `admin` claim goes through here: recent sign-in, account
+// not disabled, session not revoked. Returns null when the admin may proceed,
+// or the refusal Response, which is `{ error: <prose>, code }` in the legacy
+// error shape so the admin dashboard can branch on `code`. Fails closed. See
+// adminSession.js for the window, the cache and why.
+async function adminSessionRefusal(claims, env, origin) {
+  try {
+    await assertLiveAdminSession(claims, {
+      projectId: env.FIREBASE_PROJECT_ID,
+      getAccessToken: () => getServiceAccountAccessToken(env, IDENTITY_TOOLKIT_SCOPE),
+    });
+    return null;
+  } catch (e) {
+    if (!(e instanceof AdminSessionError)) throw e;
+    return jsonResponse({ error: e.message, code: e.code }, { status: e.status }, env, origin);
+  }
 }
 
 // ── Firestore REST helpers ──────────────────────────────────────────────────
@@ -972,14 +1011,21 @@ async function handleDownload(request, env, origin) {
   const docJson = await docRes.json();
   const fields = fromFirestoreFields(docJson?.fields || {});
 
+  // Admin power is only USED when the caller could not read the paper
+  // without it: another campus's paper, or someone else's unapproved upload.
+  // Only then does the admin session check run, so an admin reading an
+  // approved paper on their own campus is treated like any student.
   const paperCampus = fields.university ?? 'bracu';
-  if (!isAdmin && paperCampus !== campusOfEmail(claims?.email)) {
-    return jsonResponse({ error: 'Forbidden' }, { status: 403 }, env, origin);
-  }
   const approved = fields.approved === true;
   const uploaderUid = String(fields.uploaderUid || '');
-  if (!isAdmin && !approved && uploaderUid !== callerUid) {
-    return jsonResponse({ error: 'Forbidden' }, { status: 403 }, env, origin);
+  const needsAdmin =
+    paperCampus !== campusOfEmail(claims?.email) || (!approved && uploaderUid !== callerUid);
+  if (needsAdmin) {
+    if (!isAdmin) {
+      return jsonResponse({ error: 'Forbidden' }, { status: 403 }, env, origin);
+    }
+    const refusal = await adminSessionRefusal(claims, env, origin);
+    if (refusal) return refusal;
   }
 
   const storagePath = fields.storagePath;
@@ -1016,7 +1062,10 @@ async function handleDownload(request, env, origin) {
   const headers = new Headers(corsHeaders(env, origin));
   headers.set('Content-Type', contentType);
   headers.set('Content-Length', String(obj.size));
-  headers.set('Cache-Control', 'private, max-age=300');
+  // A read that used admin power is never cached, not even privately: a
+  // cached copy would let the browser reopen the paper after the session went
+  // stale or was revoked, without the Worker re-running the admin check.
+  headers.set('Cache-Control', needsAdmin ? 'private, no-store' : 'private, max-age=300');
   // Serve the exact declared type and forbid MIME-sniffing. Uploads are
   // magic-byte validated, but this is the response that hands untrusted
   // user content to a browser, so pin the type defensively: without nosniff
@@ -1036,6 +1085,8 @@ async function handleDelete(request, env, origin) {
   if (claims.admin !== true) {
     return jsonResponse({ error: 'Forbidden' }, { status: 403 }, env, origin);
   }
+  const refusal = await adminSessionRefusal(claims, env, origin);
+  if (refusal) return refusal;
 
   const url = new URL(request.url);
   const path = url.searchParams.get('path') || '';

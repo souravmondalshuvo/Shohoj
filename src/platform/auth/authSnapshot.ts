@@ -97,6 +97,14 @@ export interface AuthSource {
    * Never throws — mirrors legacy getCurrentUserIdToken's catch-to-null.
    */
   getIdToken(): Promise<string | null>;
+  /**
+   * Ask the signed-in user to confirm their account again (a Google popup)
+   * without signing out, so the next token carries a fresh `auth_time`. The
+   * papers Worker requires that for reads that use admin power (#1043,
+   * `reauth_required`). Resolves true once confirmed, false when dismissed,
+   * failed, or unsupported. Optional: sources with no real sign-in omit it.
+   */
+  reauthenticate?(): Promise<boolean>;
 }
 
 /** Always-anonymous source (standalone shell / tests). */

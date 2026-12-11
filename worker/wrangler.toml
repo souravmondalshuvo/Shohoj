@@ -64,7 +64,12 @@ simple = { limit = 10, period = 60 }
 # (see scripts/set_admin_claim.js).
 [vars]
 FIREBASE_PROJECT_ID = "shohoj"
-ALLOWED_ORIGINS = "https://souravmondalshuvo.github.io,http://localhost:5173,http://127.0.0.1:5173"
+# PRODUCTION origins only (#1043). Localhost used to be listed here, which let
+# any page served on those ports call the deployed Worker from a browser. Local
+# `wrangler dev` gets its localhost origins from worker/.dev.vars, which
+# overrides [vars]. Copy worker/.dev.vars.example to start. A worker test fails
+# if a loopback origin comes back into this line.
+ALLOWED_ORIGINS = "https://souravmondalshuvo.github.io"
 ADMIN_EMAIL = "admin.shohoj@gmail.com"
 ADMIN_MODERATION_URL = "https://souravmondalshuvo.github.io/Shohoj/admin/"
 # Ceiling on estimated Assistant model spend per calendar month, in USD. The

@@ -21,6 +21,7 @@ import {
   provider,
   qLimit,
   query,
+  reauthenticateWithPopup,
   runTransaction,
   serverTimestamp,
   setDoc,
@@ -30,7 +31,7 @@ import {
   startAfter,
   where,
 } from './firebase-init.js';
-import { installAdminAccessHooks } from './admin-service.js';
+import { adminSignInIsRecent, installAdminAccessHooks } from './admin-service.js';
 import { installAssistantAuthHooks } from './assistant-service.js';
 import { firstDisplayName, isSafeAvatarUrl } from './auth-service.js';
 import { campusReadPlan, campusWriteField } from './campus-scope.js';
@@ -2023,31 +2024,44 @@ async function _retypeGenericBlob(blob) {
   return blob;
 }
 
-window._shohoj_paperDownloadUrl = async function(paperId) {
-  if (!currentUser || !paperId) return null;
+// `{ url }`, or `{ url: null, status, code, error }` keeping the Worker's
+// refusal (#1043) so admin previews can say why.
+window._shohoj_paperDownload = async function(paperId) {
+  if (!currentUser || !paperId) return { url: null };
   const base = getPapersWorkerUrl();
   if (!base) {
     console.warn('[Shohoj] papers worker URL not configured');
-    return null;
+    return { url: null };
   }
   const token = await getCurrentUserIdToken(currentUser);
-  if (!token) return null;
+  if (!token) return { url: null };
   try {
     const res = await fetch(`${base}/download?paperId=${encodeURIComponent(paperId)}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
       console.warn('[Shohoj] paperDownloadUrl: worker returned', res.status);
-      return null;
+      let body = null;
+      try { body = await res.json(); } catch { /* not JSON */ }
+      return {
+        url: null,
+        status: res.status,
+        code: typeof body?.code === 'string' ? body.code : null,
+        error: typeof body?.error === 'string' ? body.error : null,
+      };
     }
     const blob = await _retypeGenericBlob(await res.blob());
     const url = URL.createObjectURL(blob);
     setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
-    return url;
+    return { url };
   } catch (e) {
     console.warn('[Shohoj] paperDownloadUrl failed:', e);
-    return null;
+    return { url: null };
   }
+};
+
+window._shohoj_paperDownloadUrl = async function(paperId) {
+  return (await window._shohoj_paperDownload(paperId)).url;
 };
 
 window._shohoj_uploadPaper = async function({ file, courseCode, type, title, semester, facultyInitials }) {
@@ -2109,6 +2123,39 @@ function _isAdminUser() {
 }
 
 installAdminAccessHooks({ isAdminUser: _isAdminUser });
+
+// #1043: re-confirm an admin whose sign-in isn't recent (adminSignInIsRecent)
+// with a popup; `force` skips the check after a Worker `reauth_required`.
+// Reauthenticates, never signs out (that wipes the device, #627).
+let _adminReauth = { uid: null, at: null };
+
+window._shohoj_ensureRecentAdminSignIn = async function({ force = false } = {}) {
+  if (!currentUser || !_isAdminUser()) return false;
+  if (!force) {
+    try {
+      const result = await currentUser.getIdTokenResult();
+      const recent = adminSignInIsRecent({
+        authTimeMs: Date.parse(result?.authTime || ''),
+        nowMs: Date.now(),
+        lastReauthAtMs: _adminReauth.uid === currentUser.uid ? _adminReauth.at : null,
+      });
+      if (recent) return true;
+    } catch (_e) {
+      // Fall through to the popup: it re-establishes a fresh token either way.
+    }
+  }
+  try {
+    await reauthenticateWithPopup(currentUser, provider);
+    await currentUser.getIdToken(true);
+    _adminReauth = { uid: currentUser.uid, at: Date.now() };
+    return true;
+  } catch (e) {
+    if (e?.code !== 'auth/popup-closed-by-user' && e?.code !== 'auth/cancelled-popup-request') {
+      console.warn('[Shohoj] admin re-sign-in failed:', e?.code || e?.message || e);
+    }
+    return false;
+  }
+};
 
 window._shohoj_fetchUnapprovedPapers = async function() {
   if (!_isAdminUser()) return [];

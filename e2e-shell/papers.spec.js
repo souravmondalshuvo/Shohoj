@@ -137,3 +137,63 @@ test('preview asks the repo for the object URL', async ({ page }) => {
     .poll(() => page.evaluate(() => window.__shohojLastDownload))
     .toBe('p2');
 });
+
+// #1043: an admin read the Worker refuses keeps its reason. These patch a
+// `download` onto the repo fake that answers like the Worker would.
+function refuseDownloads(page, { code, message, reauthResult = true, refuseTimes = 1 }) {
+  return page.addInitScript(({ code, message, reauthResult, refuseTimes }) => {
+    window.__shohojReauthCalls = 0;
+    window.__shohojDownloadCalls = 0;
+    window.__shohojPapersReauth = async () => {
+      window.__shohojReauthCalls += 1;
+      return reauthResult;
+    };
+    window.__shohojPapersRepo.download = async (paperId) => {
+      window.__shohojDownloadCalls += 1;
+      if (window.__shohojDownloadCalls <= refuseTimes) return { ok: false, code, message };
+      window.__shohojLastDownload = paperId;
+      const blob = new Blob(['%PDF-1.4 fake'], { type: 'application/pdf' });
+      return { ok: true, url: URL.createObjectURL(blob) };
+    };
+  }, { code, message, reauthResult, refuseTimes });
+}
+
+test('an admin preview refused for an old sign-in asks to sign in again, then opens', async ({ page }) => {
+  await seed(page);
+  await refuseDownloads(page, { code: 'reauth_required', message: 'Sign in again to continue.' });
+  await gotoPapers(page);
+
+  await page.getByTestId('papers-preview-p2').click();
+  await expect.poll(() => page.evaluate(() => window.__shohojLastDownload)).toBe('p2');
+  expect(await page.evaluate(() => window.__shohojReauthCalls)).toBe(1);
+  expect(await page.evaluate(() => window.__shohojDownloadCalls)).toBe(2);
+});
+
+test('dismissing the re-sign-in popup says to sign in again instead of a generic failure', async ({ page }) => {
+  await seed(page);
+  await refuseDownloads(page, {
+    code: 'reauth_required',
+    message: 'Sign in again to continue. Admin actions need a sign-in from the last 30 minutes.',
+    reauthResult: false,
+  });
+  await gotoPapers(page);
+
+  await page.getByTestId('papers-preview-p2').click();
+  await expect(page.getByText('Admin actions need a sign-in from the last 30 minutes.')).toBeVisible();
+  await expect(page.getByText('Could not fetch the file. Try again shortly.')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__shohojDownloadCalls)).toBe(1);
+});
+
+test('a revoked admin account is told so, with no re-sign-in popup', async ({ page }) => {
+  await seed(page);
+  await refuseDownloads(page, {
+    code: 'account_revoked',
+    message: 'This account has been disabled or signed out everywhere. Sign in again.',
+    refuseTimes: 99,
+  });
+  await gotoPapers(page);
+
+  await page.getByTestId('papers-preview-p2').click();
+  await expect(page.getByText('This account has been disabled or signed out everywhere.')).toBeVisible();
+  expect(await page.evaluate(() => window.__shohojReauthCalls)).toBe(0);
+});

@@ -70,6 +70,33 @@ export async function getPaperDownloadUrl(paperId) {
   return window._shohoj_paperDownloadUrl(paperId);
 }
 
+// Fallbacks for the Worker's admin refusals (#1043); it sends its own prose.
+export const ADMIN_REFUSAL_MESSAGES = {
+  reauth_required: 'Sign in again to continue. Admin actions need a sign-in from the last 30 minutes.',
+  account_revoked: 'This account has been disabled or signed out everywhere. Sign in again.',
+  admin_check_unavailable: 'Could not confirm your admin session right now. Try again shortly.',
+};
+
+// On `reauth_required`, re-sign-in once (forced) and retry.
+export async function getPaperDownloadWithReauth(paperId) {
+  if (typeof window._shohoj_paperDownload !== 'function') {
+    return { url: await getPaperDownloadUrl(paperId) };
+  }
+  const first = await window._shohoj_paperDownload(paperId);
+  if (first?.url || first?.code !== 'reauth_required') return first || { url: null };
+  if (typeof window._shohoj_ensureRecentAdminSignIn !== 'function') return first;
+  if (!(await window._shohoj_ensureRecentAdminSignIn({ force: true }))) return first;
+  return (await window._shohoj_paperDownload(paperId)) || { url: null };
+}
+
+export function paperDownloadFailureMessage(result, fallback) {
+  const code = result?.code;
+  if (code && Object.hasOwn(ADMIN_REFUSAL_MESSAGES, code)) {
+    return result.error || ADMIN_REFUSAL_MESSAGES[code];
+  }
+  return fallback;
+}
+
 export async function uploadPaper(payload) {
   if (typeof window._shohoj_uploadPaper !== 'function') {
     return { ok: false, error: 'Upload unavailable' };
