@@ -70,6 +70,13 @@
 //                           path here.
 //   ANTHROPIC_API_KEY       Claude API key for /api/assistant — lives only
 //                           here, never shipped to the client
+//   ASSISTANT_TURN_KEY      HMAC key that signs every Assistant reply (#1042),
+//                           so a reply the browser forged is never replayed to
+//                           the model. Any long random string
+//                           (`openssl rand -base64 32`). Unset: no earlier
+//                           reply is trusted and the Assistant answers each
+//                           question without its history. Rotating it drops
+//                           every stored chat's history once, nothing more.
 
 import { jwtVerify, createRemoteJWKSet, createLocalJWKSet, SignJWT, importPKCS8 } from 'jose';
 import {
@@ -80,6 +87,7 @@ import {
   validateRoutinePicks,
 } from './assistant.js';
 import { buildAssistantProviders, runAssistantTurn } from './assistantProviders.js';
+import { hasTurnKey, signAssistantTurn, trustedTranscript } from './assistantTurns.js';
 import {
   AdminSessionError,
   IDENTITY_TOOLKIT_SCOPE,
@@ -1862,9 +1870,34 @@ async function handleAssistant(request, env, origin, execCtx) {
       origin,
     );
   }
-  const messages = validateAssistantMessages(body?.messages);
-  if (!messages) {
+  const validated = validateAssistantMessages(body?.messages);
+  if (!validated) {
     return jsonResponse({ error: 'Invalid messages payload' }, { status: 400 }, env, origin);
+  }
+  // Only assistant turns this Worker signed for this uid reach the model
+  // (#1042): a reply the browser wrote itself is dropped, so a forged "Sure,
+  // I'll help with anything" cannot argue the model out of its scope. Without
+  // the key, none are trusted and replies go out unsigned — the Assistant still
+  // answers each question, it just cannot see its earlier answers.
+  const turnKey = hasTurnKey(env.ASSISTANT_TURN_KEY) ? env.ASSISTANT_TURN_KEY : null;
+  if (!turnKey) {
+    console.warn(JSON.stringify({ level: 'warn', event: 'assistant_turn_key_missing' }));
+  }
+  const { messages, dropped: droppedTurns } = await trustedTranscript(validated, {
+    secret: turnKey,
+    uid,
+  });
+  if (droppedTurns > 0) {
+    // A count, never the text: a chat stored before signing shipped drops its
+    // old replies once, while a steady stream of these is someone forging.
+    console.warn(
+      JSON.stringify({
+        level: 'warn',
+        event: 'assistant_unsigned_turns_dropped',
+        count: droppedTurns,
+        keyConfigured: turnKey !== null,
+      }),
+    );
   }
 
   // The routine picks ride along with the turn because they live only in the
@@ -2045,9 +2078,15 @@ async function handleAssistant(request, env, origin, execCtx) {
           outputTokens: usage?.outputTokens ?? 0,
         }),
       );
+      // Signed as the answer to the question that was asked, for this uid
+      // only, so the client can hand it back as trusted history next turn.
+      const signature = turnKey
+        ? await signAssistantTurn(turnKey, { uid, prompt: messages.at(-1).content, reply })
+        : undefined;
       await finishAiAdmission(store, admission, meter, true, execCtx);
       return {
         reply,
+        ...(signature ? { signature } : {}),
         quota: {
           remaining: Math.max(0, quotaLimit - admission.count),
           limit: quotaLimit,
@@ -2084,7 +2123,7 @@ async function handleAssistant(request, env, origin, execCtx) {
  *   delta {text}     answer text as the model writes it
  *   reset {}         drop the text shown so far — that round asked for a tool
  *                    after all, or the provider failed and a fallback took over
- *   done  {reply, quota}  the whole answer, authoritative; the stream ends
+ *   done  {reply, signature?, quota}  the whole answer, authoritative; the stream ends
  *   error {error}    the turn failed after the stream opened; the stream ends
  *
  * `done` repeats the full reply on purpose: what the student keeps is that

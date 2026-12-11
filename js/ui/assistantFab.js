@@ -318,7 +318,14 @@ async function ask(question) {
     });
     if (!isCurrent()) return;
     if (result.ok) {
-      _transcript = [...next, { role: 'assistant', content: result.reply }];
+      // The signature rides with the reply, untouched, so the Worker will trust
+      // this turn as history next time (#1042). Twin of AssistantDrawer.tsx.
+      _transcript = [
+        ...next,
+        result.signature
+          ? { role: 'assistant', content: result.reply, signature: result.signature }
+          : { role: 'assistant', content: result.reply },
+      ];
       persist();
       if (result.quota) _quota = result.quota;
     } else {

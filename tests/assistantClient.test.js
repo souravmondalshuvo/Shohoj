@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 
 import {
   ASSISTANT_MAX_MESSAGES,
+  ASSISTANT_MAX_MESSAGE_CHARS,
   clampTranscript,
   examplePromptsForTab,
   fetchAssistantAvailability,
@@ -59,6 +60,55 @@ test('clampTranscript trims to the last 20 and re-anchors on a user turn', () =>
   assert.equal(clamped[clamped.length - 1].content, 'final');
 });
 
+// ── Signed turns (#1042) ──────────────────────────────────────────────────────
+// The Worker only replays assistant turns it signed itself. The client's whole
+// job is to carry the signature beside the reply and hand it back untouched.
+
+const SIG = 'v1.' + 'A'.repeat(43);
+
+test('clampTranscript keeps an assistant turn\'s signature exactly, and nothing else extra', () => {
+  const clamped = clampTranscript([
+    { role: 'user', content: 'q', signature: SIG, note: 'x' },
+    { role: 'assistant', content: 'a', signature: SIG, extra: 'dropped' },
+    { role: 'assistant', content: 'b', signature: 42 },
+    user('next'),
+  ]);
+  assert.deepEqual(clamped, [
+    user('q'),
+    { role: 'assistant', content: 'a', signature: SIG },
+    reply('b'),
+    user('next'),
+  ]);
+});
+
+test('sendAssistantTurn: the reply\'s signature is returned, and sent back next turn', async () => {
+  const bodies = [];
+  const fetchImpl = async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return jsonResponse({ reply: 'Your CGPA is 3.50.', signature: SIG });
+  };
+  const opts = { workerUrl: 'https://worker.example', getToken: async () => 'id-token', fetchImpl };
+  const first = await sendAssistantTurn([user('cgpa?')], opts);
+  assert.equal(first.ok, true);
+  assert.equal(first.signature, SIG);
+
+  // What the panels store: the reply with its signature beside it.
+  const history = [user('cgpa?'), { role: 'assistant', content: first.reply, signature: first.signature }];
+  await sendAssistantTurn([...history, user('and if I get a 4.0?')], opts);
+  assert.deepEqual(bodies[1].messages[1], {
+    role: 'assistant',
+    content: 'Your CGPA is 3.50.',
+    signature: SIG,
+  });
+});
+
+test('the transcript limits match the Worker\'s, so a stored chat is never a 400', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const worker = await readFile(new URL('../worker/assistant.js', import.meta.url), 'utf8');
+  assert.equal(Number(/const MAX_MESSAGES = (\d+);/.exec(worker)?.[1]), ASSISTANT_MAX_MESSAGES);
+  assert.equal(Number(/const MAX_MESSAGE_CHARS = (\d+);/.exec(worker)?.[1]), ASSISTANT_MAX_MESSAGE_CHARS);
+});
+
 test('sendAssistantTurn: missing worker URL fails before token or network', async () => {
   const result = await sendAssistantTurn([user('hi')], {
     workerUrl: null,
@@ -89,7 +139,7 @@ test('sendAssistantTurn: posts the clamped transcript with the bearer token', as
       return jsonResponse({ reply: 'Hello!' });
     },
   });
-  assert.deepEqual(result, { ok: true, reply: 'Hello!', quota: null });
+  assert.deepEqual(result, { ok: true, reply: 'Hello!', signature: null, quota: null });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'https://worker.example/api/assistant');
   assert.equal(calls[0].init.headers.Authorization, 'Bearer id-token');
@@ -292,7 +342,7 @@ test('streaming: the answer so far is handed over whole, then the final reply wi
   );
   assert.equal(seen.request.stream, true, 'the Worker is asked to stream');
   assert.deepEqual([...seen], ['Your CGPA ', 'Your CGPA is ৩.৫০']);
-  assert.deepEqual(result, { ok: true, reply: 'Your CGPA is 3.50.', quota });
+  assert.deepEqual(result, { ok: true, reply: 'Your CGPA is 3.50.', signature: null, quota });
 });
 
 // Firefox 88–104 and Safari 14.0 have no TextDecoderStream (Codex review on
@@ -306,7 +356,7 @@ test('streaming: works where TextDecoderStream does not exist', async () => {
       sseResponse([['delta', { text: 'ধন্যবাদ' }], ['done', { reply: 'ধন্যবাদ', quota: null }]], { chunkSize: 1 }),
       seen,
     );
-    assert.deepEqual(result, { ok: true, reply: 'ধন্যবাদ', quota: null });
+    assert.deepEqual(result, { ok: true, reply: 'ধন্যবাদ', signature: null, quota: null });
     assert.deepEqual([...seen], ['ধন্যবাদ'], 'one-byte chunks reassembled into whole characters');
   } finally {
     globalThis.TextDecoderStream = original;
@@ -343,8 +393,13 @@ test('streaming: an error event, or a stream cut before done, is unavailable and
 test('streaming: a Worker that answers JSON is handled as before', async () => {
   const seen = [];
   const result = await streamTurn(jsonResponse({ reply: 'Hello!', quota: null }), seen);
-  assert.deepEqual(result, { ok: true, reply: 'Hello!', quota: null });
+  assert.deepEqual(result, { ok: true, reply: 'Hello!', signature: null, quota: null });
   assert.deepEqual([...seen], [], 'no partial text without a stream');
+});
+
+test('streaming: done\'s signature is returned with the reply', async () => {
+  const result = await streamTurn(sseResponse([['done', { reply: 'Hi.', signature: SIG, quota: null }]]));
+  assert.deepEqual(result, { ok: true, reply: 'Hi.', signature: SIG, quota: null });
 });
 
 test('streaming: without onPartialReply the request carries no stream flag', async () => {
