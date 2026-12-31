@@ -37,10 +37,15 @@ assert.ok(
   nsu.sections['263-trimester'].records.every((s) => s.capacity === null && Number.isInteger(s.seatsAvailable)),
   'RDS gives seats left, never a section size',
 );
+assert.ok(nsu.sections['271-trimester'].records.length >= 4100, 'the Spring 2027 snapshot is loaded');
+assert.ok(
+  nsu.sections['271-trimester'].records.every((s) => s.capacity === null && Number.isInteger(s.seatsAvailable)),
+  'RDS gives seats left, never a section size',
+);
 assert.ok(
   nsu.courses.records
     .filter((c) => c.title === null)
-    .every((c) => ['rds4plus-263', 'nsuer-263'].includes(c.source)),
+    .every((c) => ['rds4plus-263', 'nsuer-263', 'nsuer-271'].includes(c.source)),
   'every untitled catalogue stub says which copy of the RDS page it came from',
 );
 for (const key of ['261-trimester', '262-trimester', '263-trimester', '261-bisemester', '262-bisemester']) {
