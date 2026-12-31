@@ -7,7 +7,9 @@
 //
 // The page's clock is fixed. What a room shows depends on the minute and on
 // whether today is inside the snapshot's term, so a test that read the real
-// clock would fail for one minute a day and for good once the term ended.
+// clock would fail for one minute a day and for good once the term ended. The
+// term's dates are fixed too: the page has them compiled in, the published term
+// changes every semester, and it can be out before its dates are known.
 
 import { expect, test } from '@playwright/test';
 
@@ -30,6 +32,43 @@ const AFTER_TERM = new Date('2027-01-13T10:30:00');
 // The same weekday and hour two weeks on: Durga Puja, a holiday inside the term.
 const HOLIDAY = new Date('2026-10-21T10:30:00');
 
+// Term 263 as NSU's calendar has it, and a term whose calendar is not out.
+const TERM_263 = {
+  classStartDate: '2026-09-20',
+  classEndDate: '2026-12-20',
+  noClassDays: [{ date: '2026-10-21', event: 'Holiday- Durga Puja' }],
+  lastClassDays: [
+    { date: '2026-12-15', days: ['SUNDAY', 'TUESDAY'] },
+    { date: '2026-12-19', days: ['THURSDAY', 'SATURDAY'] },
+    { date: '2026-12-20', days: ['MONDAY', 'WEDNESDAY'] },
+  ],
+  examStartDate: '2026-12-22',
+  examEndDate: '2026-12-28',
+};
+const UNDATED_TERM = {
+  classStartDate: null,
+  classEndDate: null,
+  noClassDays: [],
+  lastClassDays: [],
+  examStartDate: null,
+  examEndDate: null,
+};
+
+/** Serve the page's module with these dates in place of the published term's. */
+async function useTermDates(page, dates) {
+  await page.route('**/assets/CampusRouteNsu-*.js', async (route) => {
+    const response = await route.fetch();
+    const source = await response.text();
+    const fields = JSON.stringify(dates).slice(1, -1);
+    const dated = source.replace(
+      /(nsu:\{url:.*?)classStartDate:.*?examEndDate:(?:null|`[^`]*`|"[^"]*")/s,
+      (_all, before) => `${before}${fields}`,
+    );
+    if (dated === source) throw new Error("the page no longer compiles in NSU's term dates");
+    await route.fulfill({ response, body: dated });
+  });
+}
+
 const SNAPSHOT = [
   section(1, 'ACT201', 'NAC210', allDay),
   // A class on another day: free at the fixed time.
@@ -44,8 +83,9 @@ const SNAPSHOT = [
   section(6, 'BIO103', 'NTR201', allDay),
 ];
 
-async function openNsuCampus(page, query = '', at = IN_TERM) {
+async function openNsuCampus(page, query = '', at = IN_TERM, term = TERM_263) {
   await page.clock.setFixedTime(at);
+  await useTermDates(page, term);
   await page.route('**/feeds/nsu-*.json', (route) =>
     route.fulfill({ contentType: 'application/json', body: JSON.stringify(SNAPSHOT) }),
   );
@@ -187,6 +227,13 @@ test('on a holiday inside the term, no room is shown as in class or free', async
   );
   await expect(page.getByTestId('campus-legend')).toHaveCount(0);
   // The timetable books this room every Wednesday; today it is not in use.
+  await expect(page.getByTestId('campus-room-panel')).not.toContainText('ACT201');
+});
+
+test('with no term dates, no room is shown as in class or free', async ({ page }) => {
+  await openNsuCampus(page, '&room=NAC210', IN_TERM, UNDATED_TERM);
+  await expect(page.getByTestId('campus-out-of-term')).toContainText(/does not have term \d+'s class dates yet/);
+  await expect(page.getByTestId('campus-legend')).toHaveCount(0);
   await expect(page.getByTestId('campus-room-panel')).not.toContainText('ACT201');
 });
 
