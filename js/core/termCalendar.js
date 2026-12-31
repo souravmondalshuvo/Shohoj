@@ -13,6 +13,10 @@
 //     (NSU's last MW class of Fall 2026 is a Sunday), which no weekly
 //     timetable can place
 //
+// A term's sections can be out before its calendar is (NSU's Spring 2027). Such
+// a term has no dates, and nothing here guesses them: whether classes run on a
+// given day is then unknown, never yes.
+//
 // The dates are generated from data/campuses/<id>/calendar/ into
 // js/core/campusFeeds.generated.js (scripts/campus_feed.mjs). Everything here
 // is pure: ISO dates (YYYY-MM-DD) in, which compare correctly as strings.
@@ -34,9 +38,15 @@ export function termWeekdayOf(dateISO) {
   return TERM_WEEKDAY_NAMES[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
 }
 
+/** Whether the term's first and last class days are both known. */
+export function termHasClassDates(term) {
+  return Boolean(term.classStartDate && term.classEndDate);
+}
+
 /**
  * Where a date stands against a term.
  *
+ *   unknown  the term's class dates are not known, so nothing can be said
  *   before   the term has not started
  *   classes  the weekly timetable describes this date
  *   off      inside the term, but the timetable does not describe this date:
@@ -49,6 +59,7 @@ export function termWeekdayOf(dateISO) {
  */
 export function termDayStatus(dateISO, term) {
   const base = { date: dateISO, event: null, ended: null, makeup: null, examsUntil: null };
+  if (!termHasClassDates(term)) return { ...base, phase: 'unknown' };
   if (dateISO < term.classStartDate) return { ...base, phase: 'before' };
   if (dateISO > term.classEndDate) {
     const exams = term.examEndDate && dateISO <= term.examEndDate ? term.examEndDate : null;
@@ -101,6 +112,8 @@ export function termExamNote(term, formatDate = (date) => date) {
  */
 export function termDayNote(status, term, formatDate = (date) => date) {
   switch (status.phase) {
+    case 'unknown':
+      return `Shohoj does not have term ${term.term}'s class dates yet.`;
     case 'before':
       return `Term ${term.term} classes start on ${formatDate(term.classStartDate)}.`;
     case 'after': {
