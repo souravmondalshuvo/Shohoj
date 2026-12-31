@@ -49,7 +49,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
  * classes out, so a room it shows empty may not be (#936).
  */
 export const CAMPUS_FEEDS = [
-  { campus: 'nsu', termKey: '263-trimester', capturedOn: '2026-09-28', freeRooms: true },
+  { campus: 'nsu', termKey: '271-trimester', capturedOn: '2026-12-31', freeRooms: true },
   { campus: 'diu', termKey: '263-trimester', capturedOn: '2026-10-14', freeRooms: false },
 ];
 
