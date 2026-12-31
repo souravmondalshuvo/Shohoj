@@ -3,7 +3,7 @@ Not an as-built survey. Footprints, the site and the gates follow OpenStreetMap;
 reconstructed from photographs; interiors are representative.
 
   Full model (.blend + manifest), with real room codes:
-    NSU_FEED=feeds/nsu-263.json blender -b -P scripts/nsu_campus_model.py -- /abs/output/dir
+    NSU_FEED=feeds/nsu-271.json blender -b -P scripts/nsu_campus_model.py -- /abs/output/dir
   The Campus Map's GLB (exterior only) — run through scripts/build_nsu_campus_model.sh:
     NSU_WEB=/abs/raw.glb blender -b -P scripts/nsu_campus_model.py -- /abs/work/dir
 
