@@ -268,7 +268,7 @@ test('a link made before hyphenated codes still decodes the same', () => {
     eq(decodeRoutinePicks('CSE220-123~MAT215~PHY111').picks, { CSE220: 123, MAT215: null, PHY111: null });
 });
 test('every course code in the campus snapshots round-trips', () => {
-    for (const file of ['feeds/nsu-263.json', 'feeds/diu-263.json']) {
+    for (const file of ['feeds/nsu-271.json', 'feeds/diu-263.json']) {
         const feed = JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
         for (const code of new Set(feed.map((s) => s.courseCode))) {
             const s = pickSection(emptyRoutineState(), code, 7);
