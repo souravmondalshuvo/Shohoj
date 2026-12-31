@@ -2,23 +2,29 @@
  * tests/termCalendar.test.js
  * Whether a weekly timetable describes a date, asked of NSU's Fall 2026
  * calendar as it is generated into the snapshot metadata: holidays, day
- * patterns that end before the term does, and the exam window after it.
+ * patterns that end before the term does, and the exam window after it. And of
+ * a term whose dates are not known, about which nothing may be claimed.
  */
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { CAMPUS_FEED_SNAPSHOTS } from '../js/core/campusFeeds.generated.js';
+import { loadCampuses } from '../scripts/campus_data.mjs';
+import { buildCampusFeed } from '../scripts/campus_feed.mjs';
 import {
   termDayNote,
   termDayStatus,
   termExamNote,
+  termHasClassDates,
   termLastClassDate,
   termNoClassDates,
   termWeekdayOf,
 } from '../js/core/termCalendar.js';
 
-const term = CAMPUS_FEED_SNAPSHOTS.nsu;
+// Built from the database rather than read off the published snapshot, which
+// moves to a new term every semester.
+const nsu = loadCampuses().campuses.find((c) => c.id === 'nsu');
+const term = buildCampusFeed(nsu.sections['263-trimester'], nsu.calendars['263-trimester'], nsu.courses.records).meta;
 const status = (date) => termDayStatus(date, term);
 const note = (date) => termDayNote(status(date), term);
 
@@ -114,4 +120,20 @@ test('a term with no calendar detail is just its first and last day', () => {
   assert.equal(termDayStatus('2026-04-11', bare).examsUntil, null);
   assert.equal(termLastClassDate(bare, 'MONDAY'), '2026-04-10');
   assert.deepEqual(termNoClassDates(bare, 'MONDAY'), []);
+});
+
+test('a term with no class dates is unknown on every day, never in class', () => {
+  const undated = buildCampusFeed(nsu.sections['263-trimester'], null, nsu.courses.records).meta;
+  assert.equal(termHasClassDates(undated), false);
+  assert.equal(termHasClassDates(term), true);
+  for (const date of ['2026-01-01', '2026-10-07', '2027-12-31']) {
+    assert.equal(termDayStatus(date, undated).phase, 'unknown', date);
+  }
+  assert.equal(
+    termDayNote(termDayStatus('2026-10-07', undated), undated),
+    "Shohoj does not have term 263's class dates yet.",
+  );
+  // One date without the other is not enough to place a day.
+  assert.equal(termHasClassDates({ ...term, classEndDate: null }), false);
+  assert.equal(termDayStatus('2026-10-07', { ...term, classEndDate: null }).phase, 'unknown');
 });
