@@ -1,7 +1,7 @@
 // Free Rooms for a campus with no live feed.
 //
 // NSU's rooms are read off the same section snapshot as its Routine
-// (feeds/nsu-263.json). Two things have to be true of a tab that tells someone
+// (feeds/nsu-271.json). Two things have to be true of a tab that tells someone
 // a room is empty, on data that is weeks old: it says how old, where they will
 // see it — and it never lists a "room" that is only a second spelling of one
 // (LIB901_V), free whenever its one section is not meeting.
@@ -41,12 +41,17 @@ async function at(page, day, hhmm) {
 test('the tab opens from the Campus group and says the timetable is a snapshot', async ({ page }) => {
   const { external } = await boot(page);
 
-  await expect(page.locator('#tabFreeRooms .routine-source-badge')).toHaveText(/As of 28 Sep 2026/);
+  await expect(page.locator('#tabFreeRooms .routine-source-badge')).toHaveText(/As of 31 Dec 2026/);
   const note = page.getByTestId('freerooms-snapshot-note');
   await expect(note).toBeVisible();
-  await expect(note).toContainText('28 Sep 2026');
+  await expect(note).toContainText('31 Dec 2026');
   await expect(note).toContainText('may have a class in it');
-  await expect(page.getByTestId('freerooms-semester')).toContainText('Fall 2026');
+  await expect(page.getByTestId('freerooms-semester')).toHaveText('Spring 2027');
+  // No term dates yet, so nothing is claimed about today, and BRACU's portal is
+  // not given as the reason.
+  const outOfTerm = page.getByTestId('freerooms-out-of-term');
+  await expect(outOfTerm).toContainText('cannot tell whether these classes are running today');
+  await expect(outOfTerm).not.toContainText('CONNECT');
 
   // Nothing to refresh, and the CONNECT CDN was never asked.
   await expect(page.locator('[data-action="freerooms:refresh"]')).toHaveCount(0);
@@ -55,18 +60,18 @@ test('the tab opens from the Campus group and says the timetable is a snapshot',
 
 test('a room with a class in it reads as in class, with the section', async ({ page }) => {
   await boot(page);
-  // ACT201 section 1 meets Monday and Wednesday 4:20–5:50 PM in NAC202.
-  await at(page, 'MONDAY', '16:30');
+  // ACT201 section 1 meets Monday and Wednesday 1:00–2:30 PM in NAC206.
+  await at(page, 'MONDAY', '13:10');
   await page.locator('[data-action="freerooms:setView"][data-view="all"]').click();
 
-  const card = page.locator('.freerooms-card[data-room="NAC202"]');
+  const card = page.locator('.freerooms-card[data-room="NAC206"]');
   await expect(card).toHaveClass(/is-class/);
   await expect(card).toContainText('ACT201 Section 1');
-  await expect(card).toContainText('until 5:50 PM');
+  await expect(card).toContainText('until 2:30 PM');
 
   // And it is not in the free-only list at that moment.
   await page.locator('[data-action="freerooms:setView"][data-view="free"]').click();
-  await expect(page.locator('.freerooms-card[data-room="NAC202"]')).toHaveCount(0);
+  await expect(page.locator('.freerooms-card[data-room="NAC206"]')).toHaveCount(0);
 });
 
 test('BRACU’s room types are not guessed at for another campus', async ({ page }) => {
@@ -91,7 +96,7 @@ test('a second spelling of a room is never listed, and its class counts against 
   // when nothing is listed under the real room's own name, and check the real
   // room shows it. Read from the same file the page loaded.
   const probe = await page.evaluate(async () => {
-    const feed = await (await fetch('feeds/nsu-263.json')).json();
+    const feed = await (await fetch('feeds/nsu-271.json')).json();
     const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
     for (const s of feed) {
       const base = /^(.+?)[_-][vV]\d*$/.exec(s.roomName)?.[1];
@@ -122,9 +127,9 @@ test('a second spelling of a room is never listed, and its class counts against 
 
 test('a room’s week opens in the modal', async ({ page }) => {
   await boot(page);
-  await at(page, 'MONDAY', '16:30');
+  await at(page, 'MONDAY', '13:10');
   await page.locator('[data-action="freerooms:setView"][data-view="all"]').click();
-  await page.locator('.freerooms-card[data-room="NAC202"]').click();
+  await page.locator('.freerooms-card[data-room="NAC206"]').click();
   await expect(page.locator('.freerooms-week')).toBeVisible();
   await expect(page.locator('.freerooms-week')).toContainText('ACT201 Section 1');
 });
