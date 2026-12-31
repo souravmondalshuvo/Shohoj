@@ -43,7 +43,7 @@ test('section ids are unique, positive integers, and stable', () => {
   assert.ok(ids.every((id) => Number.isInteger(id) && id > 0 && id <= 0x7fffffff));
   // The same term, course and section always give the same id: saved picks
   // must survive a regeneration.
-  assert.equal(feedSectionId('263', 'ACT201', 1), nsuRaw.find((s) => s.courseCode === 'ACT201' && s.sectionName === '1').sectionId);
+  assert.equal(feedSectionId('271', 'ACT201', 1), nsuRaw.find((s) => s.courseCode === 'ACT201' && s.sectionName === '1').sectionId);
   assert.notEqual(feedSectionId('263', 'ACT201', 1), feedSectionId('262', 'ACT201', 1));
 });
 
@@ -89,14 +89,32 @@ test('titles and credits come from the campus catalogue', () => {
 
 test('the semester is named and dated from NSU’s own calendar', () => {
   assert.equal(feedSessionId('263'), 20263);
-  assert.equal(semesterNameFromSessionId(nsuMeta.semesterSessionId), 'Fall 2026');
-  assert.deepEqual(classDates(nsu.calendars[nsuConfig.termKey]), {
+  // Fall 2026: a term with both its sections and its calendar in the database.
+  const fall = buildCampusFeed(nsu.sections['263-trimester'], nsu.calendars['263-trimester'], nsu.courses.records);
+  assert.equal(semesterNameFromSessionId(fall.meta.semesterSessionId), 'Fall 2026');
+  assert.deepEqual(classDates(nsu.calendars['263-trimester']), {
     classStartDate: '2026-09-20',
     classEndDate: '2026-12-20',
   });
-  const identity = describeSemester(parseFeed(nsuRaw).sections, '2026-10-05');
+  const identity = describeSemester(parseFeed(fall.sections).sections, '2026-10-05');
   assert.equal(identity.name, 'Fall 2026');
+  assert.equal(identity.status, 'running');
   assert.throws(() => feedSessionId('26X'));
+});
+
+test('a term whose calendar is not out is named, and given no dates', () => {
+  // Spring 2027's sections were out before its calendar was found. When the
+  // calendar is added this test is what has to change, dates and all.
+  assert.equal(nsu.calendars[nsuConfig.termKey], undefined);
+  assert.equal(semesterNameFromSessionId(nsuMeta.semesterSessionId), 'Spring 2027');
+  assert.equal(nsuMeta.classStartDate, null);
+  assert.equal(nsuMeta.classEndDate, null);
+  assert.equal(nsuMeta.examStartDate, null);
+  assert.deepEqual(nsuMeta.noClassDays, []);
+  // Not running on any day: the tabs may not say a class is on now.
+  for (const day of ['2026-12-31', '2027-03-01']) {
+    assert.equal(describeSemester(parseFeed(nsuRaw).sections, day).status, 'unknown');
+  }
 });
 
 test('clash detection works on the generated sections', () => {
@@ -108,7 +126,7 @@ test('clash detection works on the generated sections', () => {
       && s.classSlots[0].day === a.classSlots[0].day
       && s.classSlots[0].startMin === a.classSlots[0].startMin,
   );
-  assert.ok(sameSlot, 'two sections share a slot somewhere in 3,818');
+  assert.ok(sameSlot, 'two sections share a slot somewhere in 4,186');
   const report = detectClashes([a, sameSlot]);
   assert.equal(report.classClashes.length, 1);
   // No exam schedule is published per section, so none can clash.
@@ -116,8 +134,8 @@ test('clash detection works on the generated sections', () => {
 });
 
 test('capturedOn is the date the snapshot’s own note gives it', () => {
-  assert.equal(nsuMeta.capturedOn, '2026-09-28');
-  assert.ok(snapshot.note.includes('dated 28 Sep 2026'), 'the note no longer states this capture date');
+  assert.equal(nsuMeta.capturedOn, '2026-12-31');
+  assert.ok(snapshot.note.includes('dated 31 Dec 2026'), 'the note no longer states this capture date');
   assert.equal(nsuMeta.source, snapshot.source);
 });
 
