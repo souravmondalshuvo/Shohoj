@@ -24,7 +24,7 @@ import {
   todayISODate,
 } from '../core/semesterIdentity.js';
 import { buildRoutineICS } from '../core/calendarExport.js';
-import { termExamNote } from '../core/termCalendar.js';
+import { termExamNote, termHasClassDates } from '../core/termCalendar.js';
 import qrcode from 'qrcode-generator';
 import {
   emptyRoutineBook,
@@ -470,6 +470,12 @@ function _onAddToCalendar() {
   // A snapshot campus's calendar is known: its holidays and each day
   // pattern's own last class day keep the export off days with no class.
   const snapshot = _store.source === 'snapshot' ? getActiveFeedSnapshot() : null;
+  // Weekly classes need a first and a last day, and a snapshot has no exams to
+  // export either: without the dates the file would be empty.
+  if (snapshot && !termHasClassDates(snapshot)) {
+    _flashNote("Can't add to a calendar yet: this semester's class dates aren't known");
+    return;
+  }
   const ics = buildRoutineICS(sections, snapshot ? { term: snapshot } : {});
   try {
     const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
@@ -1393,8 +1399,10 @@ function _headerHTML(summary) {
   // Which semester this timetable belongs to, and whether it is the one running.
   // The freshness badge above answers "how recent is this data", which the feed
   // flip showed is a different question from "is this the semester I am in".
+  // semesterCaveat speaks for CONNECT; an undated snapshot has its own reason.
+  const undated = snapshot && _store.source === 'snapshot' && !termHasClassDates(snapshot);
   const semesterBadge = _store.semester
-    ? `<span class="routine-semester-badge routine-semester--${escAttr(_store.semester.status)}" title="${escAttr(semesterCaveat(_store.semester))}">${escHtml(semesterHeadline(_store.semester))}</span>`
+    ? `<span class="routine-semester-badge routine-semester--${escAttr(_store.semester.status)}" title="${escAttr(undated ? "Shohoj does not have this semester's class dates yet." : semesterCaveat(_store.semester))}">${escHtml(semesterHeadline(_store.semester))}</span>`
     : '';
   // Offered only when the Worker has something to switch to. A control with
   // nothing behind it is worse than no control.
@@ -1490,7 +1498,7 @@ function _pickerHTML() {
     ? `Only ${_routineProgramList(snapshot.programs)} routines are loaded so far. `
     : '';
   const snapshotNote = snapshot
-    ? `${coverage}Sections as the university published them on ${formatSemesterDate(snapshot.capturedOn) || snapshot.capturedOn}, not updated since. Class times rarely change after that; faculty and rooms do, and sections get added or cancelled — check your official portal before relying on one. Seat counts and each course's exam date aren't available. ${termExamNote(snapshot, (date) => formatSemesterDate(date) || date)}`.trim()
+    ? `${coverage}Sections as the university published them on ${formatSemesterDate(snapshot.capturedOn) || snapshot.capturedOn}, not updated since. Class times rarely change after that; faculty and rooms do, and sections get added or cancelled — check your official portal before relying on one. Seat counts and each course's exam date aren't available. ${termHasClassDates(snapshot) ? termExamNote(snapshot, (date) => formatSemesterDate(date) || date) : "This semester's class dates aren't known yet, so Add to Calendar is unavailable."}`.trim()
     : '';
   const archiveNote = (gap || snapshotNote)
     ? `<div class="routine-archive-note" role="status" data-testid="${snapshot ? 'routine-snapshot-note' : 'routine-archive-note'}">${escHtml(gap || snapshotNote)}</div>`
