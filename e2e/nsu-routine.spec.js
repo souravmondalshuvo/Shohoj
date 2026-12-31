@@ -1,7 +1,7 @@
 // Routine for a campus with no live feed.
 //
 // NSU's sections come from the campus database, generated into the same raw
-// shape as BRACU's CONNECT feed (feeds/nsu-263.json, scripts/campus_feed.mjs),
+// shape as BRACU's CONNECT feed (feeds/nsu-271.json, scripts/campus_feed.mjs),
 // so the tab reads them with the code it already has. What must differ is
 // everything about freshness: the data is a snapshot, so the tab says when it
 // was true, shows no seat count, and never polls or offers BRACU's own tools.
@@ -45,13 +45,16 @@ test('an NSU student gets NSU’s sections, labelled as a snapshot', async ({ pa
 
   // Where the data came from, in the badge and — because a hover is not enough
   // for something this easy to mistake for live — in plain sight below it.
-  await expect(page.locator('.routine-source-badge')).toHaveText(/As of 28 Sep 2026/);
+  await expect(page.locator('.routine-source-badge')).toHaveText(/As of 31 Dec 2026/);
   const note = page.getByTestId('routine-snapshot-note');
-  await expect(note).toContainText('28 Sep 2026');
+  await expect(note).toContainText('31 Dec 2026');
   await expect(note).toContainText('Seat counts');
-  // The term's last class is not its end: the exam window is named beside it.
-  await expect(note).toContainText('Final exams run from 22 Dec 2026 to 28 Dec 2026.');
-  await expect(page.locator('.routine-semester-badge')).toContainText('Fall 2026');
+  // The sections came out before the calendar: the page says so, in its own
+  // words rather than CONNECT's.
+  await expect(note).toContainText("class dates aren't known yet");
+  const semester = page.locator('.routine-semester-badge');
+  await expect(semester).toHaveText('Spring 2027');
+  await expect(semester).toHaveAttribute('title', /Shohoj does not have this semester's class dates yet/);
 
   // BRACU's tools are not offered: nothing to refresh, no CONNECT to paste
   // from, no archive to switch to.
@@ -72,7 +75,7 @@ test('sections list with times and rooms, and no seat or exam column', async ({ 
   expect(await rows.count()).toBeGreaterThan(1);
 
   const first = page.locator('.routine-section-row', { hasText: /^\s*Section 1\b/ }).first();
-  await expect(first.locator('.routine-section-schedule')).toContainText('4:20 PM');
+  await expect(first.locator('.routine-section-schedule')).toContainText('1:00 PM');
   await expect(first.locator('.routine-section-room')).toHaveText(/NAC/);
   // No seat count and no exam dates exist for a snapshot, so neither column
   // is drawn at all — not as a column of dashes.
@@ -102,6 +105,19 @@ test('a picked section lands on the grid and survives a reload', async ({ page }
   await expect(page.locator('.routine-grid-block')).toHaveCount(2);
 });
 
+test('with no class dates, Add to Calendar says why instead of saving an empty file', async ({ page }) => {
+  await boot(page);
+  await addCourse(page, 'ACT201');
+  await page.locator('.routine-section-row', { hasText: /^\s*Section 1\b/ }).first().click();
+  await expect(page.locator('.routine-grid-block')).toHaveCount(2);
+
+  let downloads = 0;
+  page.on('download', () => { downloads += 1; });
+  await page.locator('[data-action="routine:calendar"]').click();
+  await expect(page.locator('.routine-share-note')).toContainText("class dates aren't known");
+  expect(downloads).toBe(0);
+});
+
 test('two sections in the same slot are flagged as a clash', async ({ page }) => {
   await boot(page);
   await addCourse(page, 'ACT201');
@@ -110,7 +126,7 @@ test('two sections in the same slot are flagged as a clash', async ({ page }) =>
   // Find another course with a section in ACT201 section 1's slot, from the
   // same file the page loaded.
   const other = await page.evaluate(async () => {
-    const feed = await (await fetch('feeds/nsu-263.json')).json();
+    const feed = await (await fetch('feeds/nsu-271.json')).json();
     const slot = (s) => JSON.stringify(s.sectionSchedule.classSchedules);
     const mine = feed.find((s) => s.courseCode === 'ACT201' && s.sectionName === '1');
     const hit = feed.find((s) => s.courseCode !== 'ACT201' && slot(s) === slot(mine));
