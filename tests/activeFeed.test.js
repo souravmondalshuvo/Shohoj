@@ -28,7 +28,7 @@ test('NSU has a snapshot, with what the tab needs to label it', () => {
   const snapshot = feedSnapshotFor('nsu');
   assert.equal(snapshot.campusId, 'nsu');
   assert.match(snapshot.capturedOn, /^\d{4}-\d{2}-\d{2}$/);
-  assert.equal(snapshot.semesterSessionId, 20263);
+  assert.equal(snapshot.semesterSessionId, 20271);
   assert.ok(snapshot.sectionCount > 0);
 });
 
@@ -36,7 +36,7 @@ test('a snapshot has its own cache slot and never the live feed’s URL', () => 
   const { fetchOptions } = feedSnapshotFor('nsu');
   assert.notEqual(fetchOptions.cacheKey, DEFAULT_CACHE_KEY);
   assert.notEqual(fetchOptions.url, DEFAULT_FEED_URL);
-  assert.ok(fetchOptions.cacheKey.includes('nsu') && fetchOptions.cacheKey.includes('263'));
+  assert.ok(fetchOptions.cacheKey.includes('nsu') && fetchOptions.cacheKey.includes('271'));
   // Same-origin and relative: served by this site, from the page's own folder.
   assert.ok(!/^[a-z]+:|^\//i.test(fetchOptions.url));
   assert.ok(existsSync(new URL(`../${fetchOptions.url.split('?')[0]}`, import.meta.url)), 'the file the URL names exists');
