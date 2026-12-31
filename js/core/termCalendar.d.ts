@@ -13,7 +13,13 @@ export interface TermCalendar {
   examEndDate?: string | null;
 }
 
-export type TermDayPhase = 'before' | 'classes' | 'off' | 'after';
+/** A term whose class dates may not be known yet: both are null until they are. */
+export type MaybeDatedTerm = Omit<TermCalendar, 'classStartDate' | 'classEndDate'> & {
+  classStartDate: string | null;
+  classEndDate: string | null;
+};
+
+export type TermDayPhase = 'unknown' | 'before' | 'classes' | 'off' | 'after';
 
 export interface TermDayStatus {
   date: string;
@@ -29,12 +35,13 @@ export interface TermDayStatus {
 }
 
 export function termWeekdayOf(dateISO: string): string;
-export function termDayStatus(dateISO: string, term: TermCalendar): TermDayStatus;
+export function termHasClassDates<T extends MaybeDatedTerm>(term: T): term is T & TermCalendar;
+export function termDayStatus(dateISO: string, term: MaybeDatedTerm): TermDayStatus;
 export function termLastClassDate(term: TermCalendar, weekday: string): string;
 export function termNoClassDates(term: TermCalendar, weekday: string): string[];
 export function termExamNote(term: TermCalendar, formatDate?: (date: string) => string): string;
 export function termDayNote(
   status: TermDayStatus,
-  term: TermCalendar,
+  term: MaybeDatedTerm,
   formatDate?: (date: string) => string,
 ): string;
