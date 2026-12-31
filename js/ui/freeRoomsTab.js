@@ -28,7 +28,7 @@ import { registerAction } from '../core/dispatch.js';
 import { onFeedUpdate, broadcastFeedResult, revalidateFeed } from './feedLive.js';
 import { openModal } from './modal.js';
 import { getActiveFeedSnapshot, pruneFeedSnapshotCaches } from '../core/activeFeed.js';
-import { termDayNote, termDayStatus } from '../core/termCalendar.js';
+import { termDayNote, termDayStatus, termHasClassDates } from '../core/termCalendar.js';
 import { withPhysicalRooms } from '../core/snapshotRooms.js';
 
 const FR_DAY_ORDER = ['SATURDAY','SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY'];
@@ -261,6 +261,14 @@ function _frCapturedOn() {
   return snapshot ? (formatSemesterDate(snapshot.capturedOn) || snapshot.capturedOn) : '';
 }
 
+// semesterCaveat speaks for CONNECT; an undated snapshot has its own reason.
+function _frSemesterTitle(isSnapshot) {
+  const snapshot = isSnapshot ? getActiveFeedSnapshot() : null;
+  return snapshot && !termHasClassDates(snapshot)
+    ? "Shohoj does not have this semester's class dates yet."
+    : semesterCaveat(_frStore.semester);
+}
+
 function _frHeaderHTML() {
   const snapshot = _frStore.source === 'snapshot';
   const sourceLabel = ({ live: 'Live', cache: 'Cached', fallback: 'Offline cache', snapshot: `As of ${_frCapturedOn()}` })[_frStore.source] || '—';
@@ -278,7 +286,7 @@ function _frHeaderHTML() {
         <span class="routine-source-badge routine-source--${_frStore.source || 'unknown'}" title="${escAttr(badgeTitle)}">
           ${escHtml(badgeText)}
         </span>
-        ${_frStore.semester ? `<span class="routine-semester-badge routine-semester--${escAttr(_frStore.semester.status)}" title="${escAttr(semesterCaveat(_frStore.semester))}" data-testid="freerooms-semester">${escHtml(semesterHeadline(_frStore.semester))}</span>` : ''}
+        ${_frStore.semester ? `<span class="routine-semester-badge routine-semester--${escAttr(_frStore.semester.status)}" title="${escAttr(_frSemesterTitle(snapshot))}" data-testid="freerooms-semester">${escHtml(semesterHeadline(_frStore.semester))}</span>` : ''}
       </div>
       <div class="routine-header-right">
         ${snapshot ? '' : `<button class="btn-secondary btn-sm" data-action="freerooms:refresh" title="Re-fetch from CONNECT now">${REFRESH_ICON_SVG} Refresh</button>`}
@@ -327,6 +335,16 @@ function _frNoClassDayHTML() {
 function _frOutOfTermHTML() {
   const sem = _frStore.semester;
   if (!sem || semesterIsRunning(sem)) return '';
+  // A snapshot can be out before its term's dates are. That is a gap in what
+  // Shohoj knows, not a semester known to be over or yet to start.
+  const snapshot = _frStore.source === 'snapshot' ? getActiveFeedSnapshot() : null;
+  if (snapshot && !termHasClassDates(snapshot)) {
+    return `
+    <p class="freerooms-outofterm" role="status" data-testid="freerooms-out-of-term">
+      These rooms are read off ${escHtml(semesterHeadline(sem))}, and Shohoj does not have that
+      semester's class dates yet, so it cannot tell whether these classes are running today.
+    </p>`;
+  }
   return `
     <p class="freerooms-outofterm" role="status" data-testid="freerooms-out-of-term">
       These rooms are read off ${escHtml(semesterHeadline(sem))}, which is not the semester
