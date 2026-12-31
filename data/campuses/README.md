@@ -144,7 +144,12 @@ and adds a catalogue stub (`title` and `credits` null) for each code the
 catalogue lacks. RDS shows seats left, not the section size, so a term imported
 this way has `capacity: null` and a `seatsAvailable` snapshot — never live.
 A TBA time becomes an unscheduled section (days, start, end and room null).
-`sections/263-trimester.json` came from RDS4+'s copy (source `rds4plus-263`).
+`sections/271-trimester.json` came from nsuer.pro's copy (source `nsuer-271`).
+
+A term's sections can be imported before its calendar is out. The generated feed
+then has no class dates, and the app says it does not know them: never fill in a
+guess. Add `calendar/<term>-<system>.json` when the university publishes it and run
+`npm run generate:campus-feed`.
 
 ## Importing a BUBT term
 
