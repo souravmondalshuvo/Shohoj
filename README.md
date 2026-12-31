@@ -216,7 +216,7 @@ Played on the main site from Courses ▸ Quest (a tab, `#calculator/quest`), and
 
 ### 🗓️ Routine Builder
 
-Build a clash-free weekly class schedule from the live BRACU section feed, then export or share it. NSU students get the same builder on the site root, over a dated snapshot of NSU's Fall 2026 sections.
+Build a clash-free weekly class schedule from the live BRACU section feed, then export or share it. NSU students get the same builder on the site root, over a dated snapshot of NSU's Spring 2027 sections.
 
 - **Auto-suggest** — generates valid section combinations for your chosen courses, ranked to prefer **compact days** (a `gapWeight` factor penalizes idle time between same-day classes); each suggestion shows its total gap time
 - **Conflict detection** — overlapping sections are split and flagged in a weekly grid; faculty ratings surface inline on each section
@@ -1286,7 +1286,7 @@ Additional notes on Repeat:
 
 - Campus rules apply on **both frontends**. Some NSU and DIU tabs are served only by the vanilla app at the site root, because the shell's version of the route still reads BRACU's data; the [per-campus table](#multi-university-vision) lists which.
 - A campus profile ships only with policy numbers confirmed from the registrar or the official handbook. NSU's per-semester credit minimum and maximum were not confirmed, and DIU publishes a minimum but no maximum, so **no credit-load warning is shown for NSU or DIU at all** — better silent than wrong.
-- **NSU's Routine and Free Rooms are a snapshot, not a live feed.** NSU's RDS portal has no known public feed, so they read a section list dated 28 Sep 2026, taken from [nsuer.pro](https://nsuer.pro), a third-party mirror of RDS. The tabs say how old it is; it carries no seat counts, so NSU has no Seat Status, and faculty and rooms are as published that day. The calendar export uses NSU's term calendar, so exported classes skip NSU's holidays and stop on each day pattern's last class day.
+- **NSU's Routine and Free Rooms are a snapshot, not a live feed.** NSU's RDS portal has no known public feed, so they read Spring 2027's section list, dated 31 Dec 2026, taken from [nsuer.pro](https://nsuer.pro), a third-party mirror of RDS. The tabs say how old it is; it carries no seat counts, so NSU has no Seat Status, and faculty and rooms are as published that day. The calendar export uses NSU's term calendar, so exported classes skip NSU's holidays and stop on each day pattern's last class day. Spring 2027's calendar is not in the database yet: until it is, the export is unavailable, and Free Rooms and the Campus Map say they cannot tell whether classes are running today.
 - **DIU has no published catalogue.** Its per-program course lists (1,558 courses across 25 programs, read from DIU's program pages) fill in credits where a course is listed; anything else you type yourself. A course code is matched however it is spaced, ISCED field codes included.
 - Community features (reviews, papers, groups, feedback) work for a new campus from day one — they are simply empty until that campus's students post, and campus partitioning keeps them separate. DIU is the exception for reviews, papers and groups: each names a course, and with DIU's departments writing codes five different ways, every post would be refused, so those tabs are off for DIU and only Feedback is on.
 - An account on a domain no profile claims is signed in but **campus-unknown**, and sees a notice rather than a calculator applying someone else's grading scale.
