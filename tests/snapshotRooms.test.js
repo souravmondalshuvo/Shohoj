@@ -98,11 +98,11 @@ test('on NSU’s real feed every variant folds into a room that exists', () => {
   assert.ok(result.folded > 0);
   // A variant is dropped only when no room of its name, in any case, is listed
   // on its own: the tab cannot vouch for a room nothing else is booked in.
-  // Fall 2026 has three: TBA_V and TBA_v2, which are no room at all, and
-  // LIB913_V. If another appears, decide whether it is a room.
+  // Spring 2027 has one: TBA_v2, which is no room at all. If another appears,
+  // decide whether it is a room.
   const listed = new Set(rawRooms.filter((room) => snapshotRoomBase(room) === null).map((room) => room.toUpperCase()));
   const orphans = variants.filter((room) => !listed.has(snapshotRoomBase(room).toUpperCase())).sort();
-  assert.deepEqual(orphans, ['LIB913_V', 'TBA_V', 'TBA_v2']);
+  assert.deepEqual(orphans, ['TBA_v2']);
   assert.ok(result.dropped > 0);
   // The fold only ever makes a room busier.
   const before = buildRoomBusyIndex(sections);
