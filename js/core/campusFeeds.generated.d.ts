@@ -4,7 +4,7 @@
 // fields listed here.
 
 export interface CampusFeedSnapshot {
-  /** Relative to the site root, e.g. "feeds/nsu-263.json". */
+  /** Relative to the site root, e.g. "feeds/nsu-271.json". */
   url: string;
   /** A hash of the file's contents: part of its cache key and its fetch URL. */
   revision: string;
@@ -20,9 +20,10 @@ export interface CampusFeedSnapshot {
   sectionCount: number;
   courseCount: number;
   untimedCount: number;
-  classStartDate: string;
+  /** Null, like `classEndDate`, when the term's calendar is not in the database yet. */
+  classStartDate: string | null;
   /** The calendar's last day of classes, or the eve of finals where it names none (DIU). */
-  classEndDate: string;
+  classEndDate: string | null;
   /** Holidays and "No Classes" days inside the term, in date order. */
   noClassDays: { date: string; event: string }[];
   /** Each day pattern's last class day, where the campus ends them separately. */
