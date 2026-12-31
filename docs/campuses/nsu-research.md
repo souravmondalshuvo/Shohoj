@@ -118,6 +118,9 @@ Good 3.00 / Satisfactory 2.50 / Needs Improvement 2.00). NSU's are different:
   263 = Fall 2026 [derived from NSU URLs].
 - **Fall 2026 (now):** classes began 20 Sep; W deadline 3 Nov; last class days
   15 Dec (ST), 19 Dec (RA), 20 Dec (MW); finals 22–28 Dec; grades due 31 Dec [official].
+- **Spring 2027:** calendar not found on 31 Dec 2026. northsouth.edu answers scripts with
+  a Cloudflare challenge, and a web search found no NSU calendar for the term. No date is
+  guessed: `calendar/271-trimester.json` is missing until the official PDF is read [unknown].
 
 ## 7. Programs and total credits (`departments.js`)
 
@@ -298,6 +301,10 @@ the only public source of which initials teach which course.
      copy of rds4, read 14 Oct 2026 and dated 28 Sep 2026, the first day nsuer.pro is
      known to have served the same rows, since it does not say how old its copy is [3rd-party]. It replaced RDS4+'s 23 Sep copy (3,787
      sections); no class time changed between the two.
+     **Done for Spring 2027:** `sections/271-trimester.json`, 4,186 sections from
+     nsuer.pro's copy, read and dated 31 Dec 2026 [3rd-party]. It is newer than RDS4+'s
+     9 Dec copy: the same 4,200 rows plus 30, with fewer seats left. Five faculty, three
+     times and two rooms differ between them.
 - **Third-party copies of rds4** (checked 28 Sep 2026) [3rd-party]:
   - [RDS4+](https://github.com/Aminul-Islam7/rds4plus) (MIT) commits the table as
     `data/response.json`. It got past the challenge with a headless browser, later a
@@ -309,6 +316,8 @@ the only public source of which initials teach which course.
     3,835 sections then, as on 28 Sep, so it may not have re-read RDS since. A 28 Sep copy
     already differed from RDS4+'s in 453 sections (99 added, 78 gone, 169 faculty
     back to TBA, 45 faculty swapped, 67 rooms moved; no time changed).
+  - Checked again 31 Dec 2026: both carry Spring 2027. RDS4+ resumed its sync for advising
+    and last ran on 9 Dec 2026.
   - Both carry the same columns: `Course | Section | Faculty | Time | Room | Seats Available`.
     No title, credits, capacity or department; faculty initials are inconsistently cased (see §11).
 - **Format** (from the PDF, same columns rds4 shows):
@@ -367,7 +376,7 @@ the only public source of which initials teach which course.
 
 | Data | What |
 |---|---|
-| Sections | Summer 2025, Fall 2025, bi-semester Summer 2025 |
+| Sections | Summer 2025, Fall 2025, bi-semester Summer 2025; Fall 2026 and Spring 2027 from a third-party copy |
 | Calendars | Spring, Summer and Fall 2026 (trimester); Spring and Summer 2026 (bi-semester) |
 | Semester plans | CSE, EEE (130, effective Spring 2018), CEE (149), BPharm (160), LLB (130, from Spring 2025) |
 | Requirement groups | BBA + nine majors (Dec 2025 handbook), LLB, CSE, BPharm; CEE electives only |
