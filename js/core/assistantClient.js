@@ -14,7 +14,14 @@
 //
 // Mirrors the Worker's transcript contract (≤20 messages, ≤4000 chars each,
 // first and last must be user turns) so a payload built here is never rejected
-// as malformed. Config, token getter, and fetch are injected so the module is
+// as malformed. Keep both numbers equal to MAX_MESSAGES / MAX_MESSAGE_CHARS in
+// worker/assistant.js.
+//
+// Every reply comes back with a `signature` (#1042): the Worker's HMAC over
+// this student's uid, the question and the exact reply text. It is opaque here
+// — store it beside the reply and send it back untouched. An assistant turn
+// without a valid one is dropped by the Worker before the model sees it, so a
+// reply edited (or written) in the browser cannot steer the next answer. Config, token getter, and fetch are injected so the module is
 // unit-testable offline (the reviewsWriteRepo pattern).
 
 export const ASSISTANT_MAX_MESSAGES = 20;
@@ -27,16 +34,25 @@ const ASSISTANT_UNAVAILABLE_MESSAGE =
  * Trim a transcript to what the Worker accepts: at most the last
  * ASSISTANT_MAX_MESSAGES entries, starting on a user turn (leading assistant
  * turns left over from the cut are dropped), each within the char limit.
+ *
+ * Entries come out as plain {role, content}, plus an assistant turn's
+ * `signature` exactly as the Worker issued it — nothing else rides along.
  */
 export function clampTranscript(messages) {
-  const sane = (Array.isArray(messages) ? messages : []).filter(
-    m =>
-      m &&
-      (m.role === 'user' || m.role === 'assistant') &&
-      typeof m.content === 'string' &&
-      m.content.trim().length > 0 &&
-      m.content.length <= ASSISTANT_MAX_MESSAGE_CHARS,
-  );
+  const sane = (Array.isArray(messages) ? messages : [])
+    .filter(
+      m =>
+        m &&
+        (m.role === 'user' || m.role === 'assistant') &&
+        typeof m.content === 'string' &&
+        m.content.trim().length > 0 &&
+        m.content.length <= ASSISTANT_MAX_MESSAGE_CHARS,
+    )
+    .map(m =>
+      m.role === 'assistant' && typeof m.signature === 'string'
+        ? { role: m.role, content: m.content, signature: m.signature }
+        : { role: m.role, content: m.content },
+    );
   let tail = sane.slice(-ASSISTANT_MAX_MESSAGES);
   while (tail.length > 0 && tail[0].role !== 'user') tail = tail.slice(1);
   return tail;
@@ -80,7 +96,7 @@ export async function fetchAssistantAvailability(options) {
 
 /**
  * Read a streamed turn (#924): server-sent events from the Worker, as
- *   delta {text}  reset {}  done {reply, quota}  error {error}
+ *   delta {text}  reset {}  done {reply, signature?, quota}  error {error}
  *
  * `onPartialReply` is handed the WHOLE answer so far on every change — never a
  * fragment to append — so a panel can simply re-render it, and a reset is just
@@ -153,6 +169,11 @@ async function readAssistantStream(res, onPartialReply) {
   return outcome;
 }
 
+/** The reply's signature, or null from a Worker that has no turn key (or predates #1042). */
+function signatureOf(body) {
+  return typeof body?.signature === 'string' && body.signature ? body.signature : null;
+}
+
 /**
  * POST one chat turn to the Worker; maps transport/HTTP failures to typed codes.
  *
@@ -211,14 +232,21 @@ export async function sendAssistantTurn(transcript, options) {
 
   if (res.ok && streaming && (res.headers.get('content-type') || '').startsWith('text/event-stream')) {
     const outcome = await readAssistantStream(res, onPartialReply);
-    if (outcome) return { ok: true, reply: outcome.reply, quota: outcome.quota ?? null };
+    if (outcome) {
+      return {
+        ok: true,
+        reply: outcome.reply,
+        signature: signatureOf(outcome),
+        quota: outcome.quota ?? null,
+      };
+    }
     onPartialReply('');
     return { ok: false, code: 'unavailable', error: ASSISTANT_UNAVAILABLE_MESSAGE };
   }
   if (res.ok) {
     const body = await res.json().catch(() => null);
     if (body && typeof body.reply === 'string' && body.reply.trim()) {
-      return { ok: true, reply: body.reply, quota: body.quota ?? null };
+      return { ok: true, reply: body.reply, signature: signatureOf(body), quota: body.quota ?? null };
     }
     return { ok: false, code: 'unavailable', error: ASSISTANT_UNAVAILABLE_MESSAGE };
   }

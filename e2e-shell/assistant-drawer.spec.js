@@ -221,6 +221,52 @@ test('signed in: example prompt round-trips through the endpoint with the bearer
   await expect(page.locator('.assistant-bubble')).toHaveCount(0);
 });
 
+// #1042: the Worker only replays assistant turns it signed. The signature has
+// to survive the device-local history and go back exactly as it came.
+// Twin of the check in e2e/assistant-fab.spec.js.
+test('signed in: a reply\'s signature is kept with it and sent back on the next turn', async ({ page }) => {
+  await signedIn(page);
+  await readyReports(page, true);
+  const signature = 'v1.' + 'S'.repeat(43);
+  const requests = [];
+  await page.route('**/api/assistant', async (route) => {
+    requests.push(route.request().postDataJSON());
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ reply: `Answer ${requests.length}.`, signature }),
+    });
+  });
+
+  const ask = async (question) => {
+    const drawer = page.getByRole('dialog', { name: 'Shohoj Assistant' });
+    await drawer.getByRole('textbox', { name: 'Message the assistant' }).fill(question);
+    await drawer.getByRole('button', { name: 'Send' }).click();
+  };
+  const fab = page.getByRole('button', { name: 'Open Shohoj Assistant' });
+
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect(fab).toBeVisible({ timeout: 15_000 });
+  await fab.click();
+  await ask('what is my cgpa?');
+  await expect(page.locator('.assistant-bubble--reply')).toHaveText('Answer 1.');
+
+  // Through IndexedDB and back, not just component state.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(fab).toBeVisible({ timeout: 15_000 });
+  await fab.click();
+  await expect(page.locator('.assistant-bubble--reply')).toHaveText('Answer 1.');
+  await ask('and next semester?');
+  await expect(page.locator('.assistant-bubble--reply')).toHaveCount(2);
+
+  expect(requests).toHaveLength(2);
+  expect(requests[1].messages).toEqual([
+    { role: 'user', content: 'what is my cgpa?' },
+    { role: 'assistant', content: 'Answer 1.', signature },
+    { role: 'user', content: 'and next semester?' },
+  ]);
+});
+
 // #924: the answer is shown as it is written. Twin of the legacy check in
 // e2e/assistant-fab.spec.js — one helper holds both panels to it.
 const openDrawer = async (page) => {

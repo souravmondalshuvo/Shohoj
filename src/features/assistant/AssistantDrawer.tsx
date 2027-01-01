@@ -277,7 +277,14 @@ function AssistantDrawer({
       });
       if (!isCurrent()) return;
       if (result.ok) {
-        setTranscript([...next, { role: 'assistant', content: result.reply }]);
+        // The signature rides with the reply, untouched, so the Worker will
+        // trust this turn as history next time (#1042). Twin of assistantFab.js.
+        setTranscript([
+          ...next,
+          result.signature
+            ? { role: 'assistant', content: result.reply, signature: result.signature }
+            : { role: 'assistant', content: result.reply },
+        ]);
         if (result.quota) setQuota(result.quota);
       } else {
         setError(result.error);
