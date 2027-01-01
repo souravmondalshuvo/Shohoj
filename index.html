@@ -50,7 +50,7 @@
     })();
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://www.gstatic.com https://www.google.com https://www.googletagmanager.com https://apis.google.com https://accounts.google.com 'sha256-FSP5kEo+EQAltpL69fDpwxUmaimECec3yxvnXM7rAq4=' 'sha256-vdkfU1m1btaysHajnoBUE6b4APFE9v4GGckgXAj76NI=' 'sha256-3l/2OSZeRTH5V+K+PhNP3EfiTbVLFpQb1b0Z0/MqB7k=' 'sha256-efOfUhdUMob3DWCOy6wt0uGE5G+HsktEYget2rKwC9M=' 'sha256-L8w3MCgnx+Nnx72fjJUZgPUZqq9nvXvu8YvrhfHyEn0=' 'sha256-sygEVOj+hKszCMW6ROVR/P0fwekh+sKluj7ygI4ZXEo=' 'sha256-tINMCLOWfNEVS9XuUq/rCXDkVbZ6a6HtAJF8r6mZ0l8=' 'sha256-w2CKASo7A0jQ6QdY8pP4AXkI3VHzySc22iiRFcWn2JQ='; worker-src 'self' https://cdnjs.cloudflare.com blob:; style-src 'self' https://fonts.googleapis.com https://accounts.google.com 'unsafe-inline'; font-src https://fonts.gstatic.com; connect-src https://www.gstatic.com 'self' blob: https://www.gstatic.com https://www.google.com https://accounts.google.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firebaseappcheck.googleapis.com https://content-firebaseappcheck.googleapis.com https://www.googleapis.com https://www.google-analytics.com https://region1.google-analytics.com https://shohoj-papers.souravmondal033.workers.dev https://usis-cdn.eniamza.com; img-src 'self' data: https://*.googleusercontent.com; frame-src 'self' blob: https://accounts.google.com https://www.google.com https://*.firebaseapp.com https://shohoj-papers.souravmondal033.workers.dev; frame-ancestors 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://www.gstatic.com https://www.google.com https://www.googletagmanager.com https://apis.google.com https://accounts.google.com 'sha256-FSP5kEo+EQAltpL69fDpwxUmaimECec3yxvnXM7rAq4=' 'sha256-vdkfU1m1btaysHajnoBUE6b4APFE9v4GGckgXAj76NI=' 'sha256-3l/2OSZeRTH5V+K+PhNP3EfiTbVLFpQb1b0Z0/MqB7k=' 'sha256-efOfUhdUMob3DWCOy6wt0uGE5G+HsktEYget2rKwC9M=' 'sha256-L8w3MCgnx+Nnx72fjJUZgPUZqq9nvXvu8YvrhfHyEn0=' 'sha256-sygEVOj+hKszCMW6ROVR/P0fwekh+sKluj7ygI4ZXEo=' 'sha256-tINMCLOWfNEVS9XuUq/rCXDkVbZ6a6HtAJF8r6mZ0l8=' 'sha256-HPmyjNLJNtRaRTE9ef63/xwcY6MF6ofMRICduA6gSdU='; worker-src 'self' https://cdnjs.cloudflare.com blob:; style-src 'self' https://fonts.googleapis.com https://accounts.google.com 'unsafe-inline'; font-src https://fonts.gstatic.com; connect-src https://www.gstatic.com 'self' blob: https://www.gstatic.com https://www.google.com https://accounts.google.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firebaseappcheck.googleapis.com https://content-firebaseappcheck.googleapis.com https://www.googleapis.com https://www.google-analytics.com https://region1.google-analytics.com https://shohoj-papers.souravmondal033.workers.dev https://usis-cdn.eniamza.com; img-src 'self' data: https://*.googleusercontent.com; frame-src 'self' blob: https://accounts.google.com https://www.google.com https://*.firebaseapp.com https://shohoj-papers.souravmondal033.workers.dev; frame-ancestors 'none';">
   <title>Shohoj — সহজ | University Life, Made Simple</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%232ECC71'/><text x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-family='serif' font-size='38' font-weight='900' fill='%230b0f0d'>স</text></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17108,7 +17108,7 @@ function initActiveCampus() {
 // 1018 courses, 285 prerequisite rules, 25 programs.
 //
 // Left out because the data does not state them in a form these shapes hold
-// (scripts/legacy_catalog.mjs says why): 115 courses with no published title,
+// (scripts/legacy_catalog.mjs says why): 194 courses with no published title,
 // listed in NSU_UNTITLED_CODES, and the prerequisites of 27 courses, listed in
 // NSU_UNEXPRESSED_PREREQS.
 
@@ -18660,7 +18660,7 @@ const NSU_PROGRAM_ROWS = {
 };
 
 /** Offered at NSU, but no source publishes a title or credits. */
-const NSU_UNTITLED_CODES = ["AMCS504L","AMCS506","AMCS507","AMCS510","AMCS511","AMCS515","AMCS516","ANT102","ANT103","ANT204","ARC454","BBT422","BBT695","BBT702","CEE452","CEE492","CEE499A","CEE499B","CEE499C","CSE146","CSE434","CSE438L","CSE534","CSE545","CSE553","CSE597","CSE598","DEV503","DEV573","ECO614","ECO686","EEE221L","EEE331","EEE331L","EEE332","EEE332L","EEE333","EEE336","EEE336L","EEE411L","EEE413L","EEE424","EEE453","EEE468","EEE528","EEE546","EEE552","EEE589","EEE597","EEE660","EMB500","EMPG540","ENG090","ENG092","ENG441","ENG461","ENG466","ENG515","ENG524","ENG528","ENG553","ENV304","ENV317","ENV402","ENV499","ENV685","ENV697","ETE141L","ETE241","ETE311","ETE312","ETE332","ETE332L","ETE333","ETE334","ETE334L","ETE335","ETE335L","ETE361","ETE412L","ETE418","ETE419","ETE419L","ETE498R","ETE597","HAS503","HAS506","HAS510","HAS515","HRM645","MAT483","MAT485","MCJ404","MCJ406","MCJ407","MCJ420","MCJ420L","MGT603","MGT604","MGT670","MIC311","MIC404","MIC416","MIC498","MIS661","MIS662","PBH105","PBH123","PHY350","PPG500","PPG501","PPG520","SCM601","SCM606","SOC205"];
+const NSU_UNTITLED_CODES = ["AMCS502L","AMCS504L","AMCS506","AMCS507","AMCS510","AMCS511","AMCS512","AMCS515","AMCS516","ANT102","ANT103","ANT202","ANT204","ANT205","ARC454","BBT422","BBT623","BBT695","BBT702","CEE426","CEE452","CEE471","CEE474","CEE492","CEE499A","CEE499B","CEE499C","CSE146","CSE434","CSE438L","CSE488","CSE532","CSE534","CSE543","CSE545","CSE553","CSE561","CSE597","CSE598","DEV503","DEV566","DEV570","DEV572","DEV573","ECO512","ECO583","ECO614","ECO686","ECO692","EEE221L","EEE313","EEE331","EEE331L","EEE332","EEE332L","EEE333","EEE336","EEE336L","EEE411L","EEE413L","EEE424","EEE453","EEE468","EEE528","EEE542","EEE546","EEE552","EEE560","EEE589","EEE596","EEE597","EEE660","EMB500","EMPG540","EMPG565","ENG090","ENG092","ENG377","ENG441","ENG461","ENG466","ENG471","ENG509","ENG515","ENG524","ENG528","ENG553","ENG554","ENG572","ENG577","ENG605","ENG635","ENV206","ENV303","ENV304","ENV317","ENV402","ENV414","ENV425","ENV432","ENV499","ENV607","ENV626","ENV685","ENV697","ETE141L","ETE211","ETE241","ETE311","ETE312","ETE332","ETE332L","ETE333","ETE334","ETE334L","ETE335","ETE335L","ETE361","ETE412L","ETE418","ETE419","ETE419L","ETE443","ETE498R","ETE596","ETE597","ETR320","HAS503","HAS506","HAS508","HAS510","HAS513","HAS515","HIS104","HRM605","HRM645","INB470","LAW306","LAW413","LLM501","LLM506","LLM512","LLM517","LLM518","LLM519","LLM520","LLM523","LLM525","LLM528","MAT370","MAT483","MAT485","MCJ207","MCJ301","MCJ301L","MCJ401","MCJ401L","MCJ402","MCJ403","MCJ403L","MCJ404","MCJ406","MCJ407","MCJ414","MCJ420","MCJ420L","MGT603","MGT604","MGT670","MIC311","MIC404","MIC416","MIC498","MIS655","MIS661","MIS662","MKT626","PBH102","PBH105","PBH117","PBH123","PHR500","PHR520","PHR521","PHY350","PPG500","PPG501","PPG505","PPG520","PPG550","SCM601","SCM606","SOC205","SOC301"];
 
 /** Courses whose prerequisite the flat list above cannot express. */
 const NSU_UNEXPRESSED_PREREQS = ["BUS498","BUS499","CEE475","CEE498","CEE499","CSE299","CSE440","CSE445","CSE498","CSE499A","ECO436","EEE111","EEE111L","EEE241","EEE241L","EEE299","EEE311","EEE498","EEE499A","ENV455","ETE299","ETE498","ETE499A","MGT390","MGT489","MIS499","PHY108"];
@@ -19005,7 +19005,7 @@ function setCourseLookup(lookup) {
 
 /** campus id → { url, revision, capturedOn, freeRooms, term, semesterSessionId, source, … }. */
 const CAMPUS_FEED_SNAPSHOTS = {
-  "nsu": {"url":"feeds/nsu-263.json","revision":"b55cf52361","capturedOn":"2026-09-28","freeRooms":true,"term":"263","semesterSessionId":20263,"source":"nsuer-263","programs":null,"sectionCount":3818,"courseCount":734,"untimedCount":252,"classStartDate":"2026-09-20","classEndDate":"2026-12-20","noClassDays":[{"date":"2026-10-19","event":"No Classes"},{"date":"2026-10-20","event":"Holiday- Durga Puja"},{"date":"2026-10-21","event":"Holiday- Durga Puja"},{"date":"2026-10-22","event":"No Classes"},{"date":"2026-11-07","event":"Holiday - National Revolution and Solidarity Day"},{"date":"2026-12-06","event":"No Classes"},{"date":"2026-12-16","event":"Holiday- Victory Day"}],"lastClassDays":[{"date":"2026-12-15","days":["SUNDAY","TUESDAY"]},{"date":"2026-12-19","days":["THURSDAY","SATURDAY"]},{"date":"2026-12-20","days":["MONDAY","WEDNESDAY"]}],"examStartDate":"2026-12-22","examEndDate":"2026-12-28"},
+  "nsu": {"url":"feeds/nsu-271.json","revision":"0de64481dc","capturedOn":"2026-12-31","freeRooms":true,"term":"271","semesterSessionId":20271,"source":"nsuer-271","programs":null,"sectionCount":4186,"courseCount":875,"untimedCount":244,"classStartDate":null,"classEndDate":null,"noClassDays":[],"lastClassDays":[],"examStartDate":null,"examEndDate":null},
   "diu": {"url":"feeds/diu-263.json","revision":"ded9cc52c8","capturedOn":"2026-10-14","freeRooms":false,"term":"263","semesterSessionId":20263,"source":"diu-cse-routine-263-v41","programs":["CSE","EEE","ENG","SWE"],"sectionCount":2192,"courseCount":231,"untimedCount":0,"classStartDate":"2026-09-09","classEndDate":"2026-12-16","noClassDays":[],"lastClassDays":[],"examStartDate":"2026-12-17","examEndDate":"2026-12-24"},
 };
 
@@ -19112,6 +19112,10 @@ function getActiveFeedSnapshot() {
 //     (NSU's last MW class of Fall 2026 is a Sunday), which no weekly
 //     timetable can place
 //
+// A term's sections can be out before its calendar is (NSU's Spring 2027). Such
+// a term has no dates, and nothing here guesses them: whether classes run on a
+// given day is then unknown, never yes.
+//
 // The dates are generated from data/campuses/<id>/calendar/ into
 // js/core/campusFeeds.generated.js (scripts/campus_feed.mjs). Everything here
 // is pure: ISO dates (YYYY-MM-DD) in, which compare correctly as strings.
@@ -19133,9 +19137,15 @@ function termWeekdayOf(dateISO) {
   return TERM_WEEKDAY_NAMES[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
 }
 
+/** Whether the term's first and last class days are both known. */
+function termHasClassDates(term) {
+  return Boolean(term.classStartDate && term.classEndDate);
+}
+
 /**
  * Where a date stands against a term.
  *
+ *   unknown  the term's class dates are not known, so nothing can be said
  *   before   the term has not started
  *   classes  the weekly timetable describes this date
  *   off      inside the term, but the timetable does not describe this date:
@@ -19148,6 +19158,7 @@ function termWeekdayOf(dateISO) {
  */
 function termDayStatus(dateISO, term) {
   const base = { date: dateISO, event: null, ended: null, makeup: null, examsUntil: null };
+  if (!termHasClassDates(term)) return { ...base, phase: 'unknown' };
   if (dateISO < term.classStartDate) return { ...base, phase: 'before' };
   if (dateISO > term.classEndDate) {
     const exams = term.examEndDate && dateISO <= term.examEndDate ? term.examEndDate : null;
@@ -19200,6 +19211,8 @@ function termExamNote(term, formatDate = (date) => date) {
  */
 function termDayNote(status, term, formatDate = (date) => date) {
   switch (status.phase) {
+    case 'unknown':
+      return `Shohoj does not have term ${term.term}'s class dates yet.`;
     case 'before':
       return `Term ${term.term} classes start on ${formatDate(term.classStartDate)}.`;
     case 'after': {
@@ -30876,6 +30889,12 @@ function _onAddToCalendar() {
   // A snapshot campus's calendar is known: its holidays and each day
   // pattern's own last class day keep the export off days with no class.
   const snapshot = _store.source === 'snapshot' ? getActiveFeedSnapshot() : null;
+  // Weekly classes need a first and a last day, and a snapshot has no exams to
+  // export either: without the dates the file would be empty.
+  if (snapshot && !termHasClassDates(snapshot)) {
+    _flashNote("Can't add to a calendar yet: this semester's class dates aren't known");
+    return;
+  }
   const ics = buildRoutineICS(sections, snapshot ? { term: snapshot } : {});
   try {
     const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
@@ -31799,8 +31818,10 @@ function _headerHTML(summary) {
   // Which semester this timetable belongs to, and whether it is the one running.
   // The freshness badge above answers "how recent is this data", which the feed
   // flip showed is a different question from "is this the semester I am in".
+  // semesterCaveat speaks for CONNECT; an undated snapshot has its own reason.
+  const undated = snapshot && _store.source === 'snapshot' && !termHasClassDates(snapshot);
   const semesterBadge = _store.semester
-    ? `<span class="routine-semester-badge routine-semester--${escAttr(_store.semester.status)}" title="${escAttr(semesterCaveat(_store.semester))}">${escHtml(semesterHeadline(_store.semester))}</span>`
+    ? `<span class="routine-semester-badge routine-semester--${escAttr(_store.semester.status)}" title="${escAttr(undated ? "Shohoj does not have this semester's class dates yet." : semesterCaveat(_store.semester))}">${escHtml(semesterHeadline(_store.semester))}</span>`
     : '';
   // Offered only when the Worker has something to switch to. A control with
   // nothing behind it is worse than no control.
@@ -31896,7 +31917,7 @@ function _pickerHTML() {
     ? `Only ${_routineProgramList(snapshot.programs)} routines are loaded so far. `
     : '';
   const snapshotNote = snapshot
-    ? `${coverage}Sections as the university published them on ${formatSemesterDate(snapshot.capturedOn) || snapshot.capturedOn}, not updated since. Class times rarely change after that; faculty and rooms do, and sections get added or cancelled — check your official portal before relying on one. Seat counts and each course's exam date aren't available. ${termExamNote(snapshot, (date) => formatSemesterDate(date) || date)}`.trim()
+    ? `${coverage}Sections as the university published them on ${formatSemesterDate(snapshot.capturedOn) || snapshot.capturedOn}, not updated since. Class times rarely change after that; faculty and rooms do, and sections get added or cancelled — check your official portal before relying on one. Seat counts and each course's exam date aren't available. ${termHasClassDates(snapshot) ? termExamNote(snapshot, (date) => formatSemesterDate(date) || date) : "This semester's class dates aren't known yet, so Add to Calendar is unavailable."}`.trim()
     : '';
   const archiveNote = (gap || snapshotNote)
     ? `<div class="routine-archive-note" role="status" data-testid="${snapshot ? 'routine-snapshot-note' : 'routine-archive-note'}">${escHtml(gap || snapshotNote)}</div>`
@@ -32665,6 +32686,14 @@ function _frCapturedOn() {
   return snapshot ? (formatSemesterDate(snapshot.capturedOn) || snapshot.capturedOn) : '';
 }
 
+// semesterCaveat speaks for CONNECT; an undated snapshot has its own reason.
+function _frSemesterTitle(isSnapshot) {
+  const snapshot = isSnapshot ? getActiveFeedSnapshot() : null;
+  return snapshot && !termHasClassDates(snapshot)
+    ? "Shohoj does not have this semester's class dates yet."
+    : semesterCaveat(_frStore.semester);
+}
+
 function _frHeaderHTML() {
   const snapshot = _frStore.source === 'snapshot';
   const sourceLabel = ({ live: 'Live', cache: 'Cached', fallback: 'Offline cache', snapshot: `As of ${_frCapturedOn()}` })[_frStore.source] || '—';
@@ -32682,7 +32711,7 @@ function _frHeaderHTML() {
         <span class="routine-source-badge routine-source--${_frStore.source || 'unknown'}" title="${escAttr(badgeTitle)}">
           ${escHtml(badgeText)}
         </span>
-        ${_frStore.semester ? `<span class="routine-semester-badge routine-semester--${escAttr(_frStore.semester.status)}" title="${escAttr(semesterCaveat(_frStore.semester))}" data-testid="freerooms-semester">${escHtml(semesterHeadline(_frStore.semester))}</span>` : ''}
+        ${_frStore.semester ? `<span class="routine-semester-badge routine-semester--${escAttr(_frStore.semester.status)}" title="${escAttr(_frSemesterTitle(snapshot))}" data-testid="freerooms-semester">${escHtml(semesterHeadline(_frStore.semester))}</span>` : ''}
       </div>
       <div class="routine-header-right">
         ${snapshot ? '' : `<button class="btn-secondary btn-sm" data-action="freerooms:refresh" title="Re-fetch from CONNECT now">${REFRESH_ICON_SVG} Refresh</button>`}
@@ -32731,6 +32760,16 @@ function _frNoClassDayHTML() {
 function _frOutOfTermHTML() {
   const sem = _frStore.semester;
   if (!sem || semesterIsRunning(sem)) return '';
+  // A snapshot can be out before its term's dates are. That is a gap in what
+  // Shohoj knows, not a semester known to be over or yet to start.
+  const snapshot = _frStore.source === 'snapshot' ? getActiveFeedSnapshot() : null;
+  if (snapshot && !termHasClassDates(snapshot)) {
+    return `
+    <p class="freerooms-outofterm" role="status" data-testid="freerooms-out-of-term">
+      These rooms are read off ${escHtml(semesterHeadline(sem))}, and Shohoj does not have that
+      semester's class dates yet, so it cannot tell whether these classes are running today.
+    </p>`;
+  }
   return `
     <p class="freerooms-outofterm" role="status" data-testid="freerooms-out-of-term">
       These rooms are read off ${escHtml(semesterHeadline(sem))}, which is not the semester
