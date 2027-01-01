@@ -355,6 +355,8 @@ test('what a task is worth: blank score saves as unmarked, and the course shows 
 // ── Phase 3: paste an announcement ───────────────────────────────────────────
 
 test('a pasted announcement becomes reviewed proposals, and only ticked ones are added', async ({ page }) => {
+  // "25 December" is the next one from today, so the year it means is the clock's.
+  await page.clock.setFixedTime(new Date(2026, 9, 8, 12, 0));
   const log = await boot(page);
   await page.getByTestId('tasks-import-open').click();
   await page.locator('#tasksImportText').fill(
